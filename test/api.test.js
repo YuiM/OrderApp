@@ -5,14 +5,17 @@ import { createApp } from "../server/app.js";
 
 const KEY = "test-key";
 let server, base, db;
+const NOON = new Date();
+NOON.setHours(12, 0, 0, 0);
 
 before(async () => {
   db = openDb(":memory:");
-  server = createApp({ db, kitchenKey: KEY, log: () => {} });
+  // 時刻を「今日の12:00」に固定し、営業時間内として動かす（実行時刻によって結果が変わらないように）
+  server = createApp({ db, kitchenKey: KEY, clock: () => NOON, hoursEnforced: true, limits: { ordersPerIp: 10_000, ordersPerTable: 10_000 } });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }));
+after(() => new Promise((r) => { server.closeStreams(); server.closeAllConnections?.(); server.close(r); }));
 
 const req = async (path, { method = "GET", body, key } = {}) => {
   const res = await fetch(base + path, {
@@ -235,6 +238,10 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     let old = openDb(file);
     old.exec("DELETE FROM items WHERE seasons != '[]'");
     old.exec("ALTER TABLE items DROP COLUMN seasons");
+    old.exec("ALTER TABLE items DROP COLUMN allergens");
+    old.exec("DROP INDEX idx_orders_request");
+    old.exec("ALTER TABLE orders DROP COLUMN request_id");
+    old.exec("ALTER TABLE orders DROP COLUMN settled_at");
     old.exec("UPDATE items SET price = 1500 WHERE id = 'p1'");
     old.exec(`INSERT INTO orders (public_id, order_no, business_date, mode, table_no, payment, status, total, tax, created_at, updated_at)
               VALUES ('x', 1, '2026-01-01', 'eatin', 1, 'レジでお支払い', 'served', 1000, 90, 'now', 'now')`);
@@ -247,7 +254,12 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM items WHERE seasons != '[]'").get().n, 23);
     assert.equal(db2.prepare("SELECT price FROM items WHERE id = 'p1'").get().price, 1500, "変更済みの価格は上書きしない");
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM orders").get().n, 1, "注文データは残る");
-    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 2);
+    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 3);
+    const orderCols = db2.prepare("PRAGMA table_info(orders)").all().map((c) => c.name);
+    assert.ok(orderCols.includes("request_id") && orderCols.includes("settled_at"));
+    assert.equal(db2.prepare("SELECT allergens FROM items WHERE id = 's1'").get().allergens, '["卵","乳","小麦"]', "既存商品にもアレルギー情報が入る");
+    const topping = JSON.parse(db2.prepare("SELECT choices FROM option_groups WHERE key = 'pizzaTopping'").get().choices);
+    assert.deepEqual(topping.find((c) => c.name === "半熟卵").allergens, ["卵"]);
     db2.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

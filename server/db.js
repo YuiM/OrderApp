@@ -34,7 +34,13 @@ CREATE TABLE IF NOT EXISTS items (
   recommended INTEGER NOT NULL DEFAULT 0,
   sold_out    INTEGER NOT NULL DEFAULT 0,
   sort        INTEGER NOT NULL,
-  seasons     TEXT NOT NULL DEFAULT '[]'    -- JSON: 提供する季節。空なら通年
+  seasons     TEXT NOT NULL DEFAULT '[]',   -- JSON: 提供する季節。空なら通年
+  allergens   TEXT NOT NULL DEFAULT '[]'    -- JSON: 特定原材料
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,               -- スタッフのログインセッション（トークンはハッシュで保存）
+  expires_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -46,6 +52,7 @@ CREATE TABLE IF NOT EXISTS orders (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id     TEXT NOT NULL UNIQUE,       -- お客様側URLで使う推測困難なID
   request_id    TEXT,                       -- 再送時の二重注文防止用（クライアントが生成）
+  settled_at    TEXT,                       -- レジでの会計が済んだ日時
   order_no      INTEGER NOT NULL,           -- 当日の通し番号
   business_date TEXT NOT NULL,              -- YYYY-MM-DD
   mode          TEXT NOT NULL CHECK (mode IN ('eatin', 'takeout')),
@@ -78,7 +85,7 @@ CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -100,7 +107,15 @@ function migrate(db) {
     const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
     if (!cols("items").includes("seasons")) db.exec("ALTER TABLE items ADD COLUMN seasons TEXT NOT NULL DEFAULT '[]'");   // v2: 季節メニュー
     if (!cols("orders").includes("request_id")) db.exec("ALTER TABLE orders ADD COLUMN request_id TEXT");                 // v2: 二重注文防止
+    if (!cols("orders").includes("settled_at")) db.exec("ALTER TABLE orders ADD COLUMN settled_at TEXT");                 // v3: レジ会計
+    const addAllergens = !cols("items").includes("allergens");
+    if (addAllergens) db.exec("ALTER TABLE items ADD COLUMN allergens TEXT NOT NULL DEFAULT '[]'");                        // v3: アレルギー表示
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_request ON orders (request_id)");
+    if (addAllergens) {
+      const upd = db.prepare("UPDATE items SET allergens = ? WHERE id = ?");
+      for (const it of ITEMS) upd.run(JSON.stringify(it.allergens || []), it.id);
+    }
+    if (version < 3) mergeChoiceAllergens(db);
     // 初期メニューの追加分は、版が上がったときだけ投入する
     if (version < DB_VERSION) {
       seed(db);
@@ -135,13 +150,31 @@ function seed(db) {
   }
 
   const item = db.prepare(`INSERT OR IGNORE INTO items
-    (id, category_id, name, description, price, emoji, color, kcal, tags, options, recommended, sold_out, sort, seasons)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, category_id, name, description, price, emoji, color, kcal, tags, options, recommended, sold_out, sort, seasons, allergens)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   ITEMS.forEach((it, i) => item.run(
     it.id, it.cat, it.name, it.desc, it.price, it.emoji, it.color, it.kcal,
     JSON.stringify(it.tags || []), JSON.stringify(it.options || []),
-    it.recommended ? 1 : 0, it.soldOut ? 1 : 0, i, JSON.stringify(it.seasons || []),
+    it.recommended ? 1 : 0, it.soldOut ? 1 : 0, i, JSON.stringify(it.seasons || []), JSON.stringify(it.allergens || []),
   ));
 
-  db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('season_mode', 'auto')").run();
+  const setting = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");
+  setting.run("season_mode", "auto");
+  setting.run("ordering", "open");       // open | paused（キッチンから一時停止できる）
+  setting.run("pause_message", "");
+}
+
+/** 既存DBのオプション選択肢に、同じ名前の選択肢のアレルギー情報だけを書き足す（価格などは変更しない） */
+function mergeChoiceAllergens(db) {
+  const get = db.prepare("SELECT choices FROM option_groups WHERE key = ?");
+  const upd = db.prepare("UPDATE option_groups SET choices = ? WHERE key = ?");
+  for (const [key, g] of Object.entries(OPTION_GROUPS)) {
+    const row = get.get(key);
+    if (!row) continue;
+    const choices = JSON.parse(row.choices).map((c) => {
+      const src = g.choices.find((x) => x.name === c.name);
+      return src?.allergens ? { ...c, allergens: src.allergens } : c;
+    });
+    upd.run(JSON.stringify(choices), key);
+  }
 }

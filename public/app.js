@@ -56,6 +56,7 @@
     cart: store.get("ts_cart", []),        // {key, id, qty, opts:{groupKey:[choiceIndex]}}
     history: store.get("ts_history", []),  // サーバーから返った注文（お客様用ビュー）
     query: "",
+    excludeAllergens: store.get("ts_allergens", []), // アレルギーで非表示にする食材
     sheet: null,
     current: null,                         // 表示中の注文
     submitting: false,
@@ -114,15 +115,39 @@
       </button>`;
   }
 
+  // アレルギーの絞り込みで非表示にする商品か
+  const visible = (item) => !item.allergens?.some((a) => state.excludeAllergens.includes(a));
+  const visibleItems = () => D.items.filter(visible);
+
   function sections() {
-    const reco = D.items.filter((i) => i.recommended && !i.soldOut);
-    const seasonal = D.items.filter(isSeasonal);
+    const items = visibleItems();
+    const reco = items.filter((i) => i.recommended && !i.soldOut);
+    const seasonal = items.filter(isSeasonal);
     const s = D.shop.season;
     return [
       ...(seasonal.length ? [{ id: "season", name: `${s.emoji} ${s.name}の限定メニュー`, items: seasonal }] : []),
       ...(reco.length ? [{ id: "recommend", name: "シェフのおすすめ", items: reco, carousel: true }] : []),
-      ...D.categories.map((c) => ({ ...c, items: D.items.filter((i) => i.cat === c.id) })),
-    ];
+      ...D.categories.map((c) => ({ ...c, items: items.filter((i) => i.cat === c.id) })),
+    ].filter((sec) => sec.items.length > 0);
+  }
+
+  // ---------- アレルギーの絞り込み ----------
+  function renderAllergenFilter() {
+    if (!D) return;
+    const ex = state.excludeAllergens;
+    $("#allergenChips").innerHTML = D.allergens.map((a) =>
+      `<button class="chip ${ex.includes(a) ? "on" : ""}" data-allergen="${esc(a)}" aria-pressed="${ex.includes(a)}">${ex.includes(a) ? "✕ " : ""}${esc(a)}</button>`).join("");
+    const hidden = D.items.length - visibleItems().length;
+    $("#allergenCount").textContent = ex.length ? `${ex.join("・")}を除外中（${hidden}品を非表示）` : "";
+    $("#allergenBtn").classList.toggle("active", ex.length > 0);
+  }
+  function toggleAllergen(a) {
+    const ex = state.excludeAllergens;
+    state.excludeAllergens = ex.includes(a) ? ex.filter((x) => x !== a) : [...ex, a];
+    store.set("ts_allergens", state.excludeAllergens);
+    renderAllergenFilter();
+    renderTabs();
+    renderMenu();
   }
 
   function renderTabs() {
@@ -138,7 +163,7 @@
     $("#categoryTabs").hidden = !!q;
 
     if (q) {
-      const hits = D.items.filter((i) => (i.name + i.desc + i.tags.join("")).toLowerCase().includes(q));
+      const hits = visibleItems().filter((i) => (i.name + i.desc + i.tags.join("")).toLowerCase().includes(q));
       list.innerHTML = hits.length
         ? `<h2 class="cat-heading">検索結果（${hits.length}件）</h2><div class="menu-grid">${hits.map(itemCard).join("")}</div>`
         : `<p class="no-result">「${esc(state.query)}」に一致するメニューはありません</p>`;
@@ -185,9 +210,14 @@
     });
   }
 
-  async function loadMenu() {
+  let lastMenuJson = "";
+  async function loadMenu({ quiet = false } = {}) {
     try {
-      D = await api("/api/menu");
+      const fresh = await api("/api/menu");
+      const json = JSON.stringify(fresh);
+      if (quiet && json === lastMenuJson) return true; // 変化なし：画面はそのまま
+      lastMenuJson = json;
+      D = fresh;
       itemById = Object.fromEntries(D.items.map((i) => [i.id, i]));
       // 消えた商品・売り切れ商品はカートから除外
       const before = state.cart.length;
@@ -195,9 +225,11 @@
       if (state.cart.length !== before) { save(); toast("売り切れの商品をカートから外しました"); }
       setupShop();
       renderTabs();
+      renderAllergenFilter();
       renderAll();
       return true;
     } catch (e) {
+      if (quiet && D) return false; // 定期更新の失敗は、表示中のメニューを残して静かに無視
       $("#menuList").innerHTML = `<div class="error-box"><div class="empty-icon">📡</div>
         <p>メニューを読み込めませんでした<br><small>${esc(e.message)}</small></p>
         <button class="btn btn-outline" id="retryBtn">再読み込み</button></div>`;
@@ -240,6 +272,9 @@
     $("#sheetName").textContent = item.name;
     $("#sheetDesc").textContent = item.desc;
     $("#sheetMeta").innerHTML = `<span class="price">${yen(item.price)}</span>${item.kcal != null ? `<span>${item.kcal} kcal</span>` : ""}`;
+    $("#sheetAllergens").innerHTML = item.allergens.length
+      ? `<span class="al-label">アレルギー（特定原材料）</span>${item.allergens.map((a) => `<span class="al-chip">${esc(a)}</span>`).join("")}`
+      : `<span class="al-label">アレルギー（特定原材料）</span><span class="al-none">8品目は使用していません</span>`;
     $("#sheetOptions").innerHTML = item.options.map((g) => {
       const grp = D.optionGroups[g];
       const multi = grp.type === "multi";
@@ -250,7 +285,7 @@
           <label class="opt ${multi ? "multi" : ""}">
             <input type="${multi ? "checkbox" : "radio"}" name="opt-${g}" data-group="${g}" value="${i}" ${sel[g].has(i) ? "checked" : ""}>
             <span class="mark"></span>
-            <span class="opt-name">${esc(c.name)}</span>
+            <span class="opt-name">${esc(c.name)}${c.allergens?.length ? `<small class="opt-al">（${c.allergens.map(esc).join("・")}を含む）</small>` : ""}</span>
             <span class="opt-price">${c.price ? "+" + yen(c.price) : ""}</span>
           </label>`).join("")}</div></div>`;
     }).join("");
@@ -260,12 +295,26 @@
     $("#itemSheet").hidden = false;
     $(".sheet-body").scrollTop = 0;
     document.body.style.overflow = "hidden";
+    sheetReturnFocus = document.activeElement;
+    $("#sheetClose").focus({ preventScroll: true });
   }
+  let sheetReturnFocus = null;
   function closeSheet() {
     $("#sheetBackdrop").hidden = true;
     $("#itemSheet").hidden = true;
     document.body.style.overflow = "";
     state.sheet = null;
+    if (sheetReturnFocus?.isConnected) sheetReturnFocus.focus({ preventScroll: true });
+    sheetReturnFocus = null;
+  }
+  // シート表示中は Tab キーのフォーカスをシート内に閉じ込める（キーボード・読み上げ利用者向け）
+  function trapFocus(e) {
+    if (!state.sheet || e.key !== "Tab") return;
+    const f = [...$("#itemSheet").querySelectorAll("button:not([disabled]), input:not([disabled])")].filter((el) => el.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
   const selAsArrays = (sel) => Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, [...v].sort((a, b) => a - b)]));
   function updateSheet() {
@@ -393,6 +442,8 @@
   }
 
   // ---------- 注文状況 ----------
+  // 取消、または「提供済みかつ会計済み」になったら、それ以上状態は変わらない（会計は提供後に行われることが多い）
+  const isFinished = (o) => o.status === "cancelled" || (o.status === "served" && !!o.settledAt);
   let es = null;
   function stopLive() { es?.close(); es = null; }
 
@@ -401,7 +452,7 @@
     renderOrder();
     go("done", push);
     stopLive();
-    if (order.status === "served" || order.status === "cancelled") return;
+    if (isFinished(order)) return;
     // サーバーから状態の変化をリアルタイム受信
     es = new EventSource(`/api/orders/${order.publicId}/events`);
     es.addEventListener("status", (ev) => {
@@ -411,7 +462,7 @@
       state.history = state.history.map((h) => (h.publicId === o.publicId ? o : h));
       save();
       if (changed && o.status === "ready") { navigator.vibrate?.([100, 60, 100]); toast("🍽 お料理の準備ができました！"); }
-      if (o.status === "served" || o.status === "cancelled") stopLive();
+      if (isFinished(o)) stopLive();
     });
     es.onopen = () => { $("#doneLive").innerHTML = `<span class="live-dot"></span>注文状況をリアルタイムで表示中`; };
     es.onerror = () => { $("#doneLive").textContent = "再接続しています…"; };
@@ -435,13 +486,13 @@
     const idx = o.status === "served" ? 3 : STEP_ORDER.indexOf(o.status);
     $$("#doneProgress .step").forEach((s, i) => s.classList.toggle("active", !cancelled && i <= idx));
     $("#doneProgress").hidden = cancelled;
-    if (o.status === "served" || cancelled) $("#doneLive").textContent = "";
+    if (isFinished(o)) $("#doneLive").textContent = "";
 
     const created = new Date(o.createdAt);
     $("#doneDetail").innerHTML = `
       <div class="line"><span>${o.mode === "eatin" ? "🍽 店内飲食" : "🛍 テイクアウト"}</span><span>${o.mode === "eatin" ? `${o.tableNo}番テーブル` : `受け取り ${esc(o.pickupTime)}`}</span></div>
       <div class="line"><span>ご注文時刻</span><span>${created.getHours()}:${pad(created.getMinutes())}</span></div>
-      <div class="line"><span>お会計</span><span>${o.mode === "eatin" ? "お帰りの際にレジで" : "お受け取り時にレジで"}</span></div>
+      <div class="line"><span>お会計</span><span>${o.settledAt ? "お会計済み ✓" : o.mode === "eatin" ? "お帰りの際にレジで" : "お受け取り時にレジで"}</span></div>
       ${o.customerName ? `<div class="line"><span>お名前</span><span>${esc(o.customerName)} 様</span></div>` : ""}
       ${o.note ? `<div class="line"><span>ご要望</span><span>${esc(o.note)}</span></div>` : ""}
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">
@@ -514,11 +565,22 @@
     $("#cartBarTotal").textContent = D ? yen(cartTotal()) : "";
     $("#cartBarTotal").hidden = inCart;
     btn.style.justifyContent = inCart ? "center" : "";
-    btn.disabled = n === 0 || state.submitting;
-    $("#cartBarLabel").textContent = state.submitting ? "送信中…" : inCart ? `注文を確定する（${yen(cartTotal())}）` : "カートを見る";
+    const closed = inCart && D && !D.shop.ordering.open;
+    btn.disabled = n === 0 || state.submitting || closed;
+    $("#cartBarLabel").textContent = state.submitting ? "送信中…"
+      : closed ? "現在ご注文を受け付けていません"
+      : inCart ? `注文を確定する（${yen(cartTotal())}）` : "カートを見る";
+  }
+
+  function renderOrdering() {
+    const o = D?.shop.ordering;
+    const box = $("#orderingNotice");
+    box.hidden = !o || o.open;
+    if (o && !o.open) box.textContent = `${o.reason === "paused" ? "⏸" : "🕘"} ${o.message}`;
   }
 
   function renderAll() {
+    renderOrdering();
     if (state.view === "menu") renderMenu();
     if (state.view === "cart") renderCart();
     if (state.view === "history") renderHistory();
@@ -604,8 +666,26 @@
       if (v === "done" && state.current) openOrder(state.current, false);
       else go(v === "done" ? "menu" : v, false);
     });
-    // スリープ復帰時にメニュー（売り切れ）を最新化
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && state.view === "menu") loadMenu(); });
+    // スリープ復帰時と1分ごとに、売り切れ・受付状況を最新化（変化があったときだけ再描画）
+    const refresh = () => { if (!document.hidden && !state.sheet && (state.view === "menu" || state.view === "cart")) loadMenu({ quiet: true }); };
+    document.addEventListener("visibilitychange", refresh);
+    setInterval(refresh, 60_000);
+
+    $("#allergenBtn").addEventListener("click", () => {
+      const panel = $("#allergenPanel");
+      panel.hidden = !panel.hidden;
+      $("#allergenBtn").setAttribute("aria-expanded", String(!panel.hidden));
+    });
+    $("#allergenChips").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-allergen]");
+      if (b) toggleAllergen(b.dataset.allergen);
+    });
+    document.addEventListener("keydown", trapFocus);
+
+    const online = () => { $("#offlineNotice").hidden = navigator.onLine; };
+    window.addEventListener("online", () => { online(); loadMenu({ quiet: true }); });
+    window.addEventListener("offline", online);
+    online();
   }
 
   // ---------- 初期化 ----------

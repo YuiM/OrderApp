@@ -1,32 +1,74 @@
 import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { openDb } from "./db.js";
 import { createApp } from "./app.js";
+import { loadConfig, DEFAULT_KITCHEN_KEY } from "./config.js";
+import { createLogger } from "./logger.js";
+import { scheduleBackups } from "./backup.js";
 
-const ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
-const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || "0.0.0.0";
-const DB_FILE = process.env.DB_FILE || path.join(ROOT, "data", "orders.db");
-const KITCHEN_KEY = process.env.KITCHEN_KEY || "kitchen1234";
+const { config, errors } = loadConfig();
+const logger = createLogger({ format: config.logFormat });
 
-const db = openDb(DB_FILE);
-const server = createApp({ db, kitchenKey: KITCHEN_KEY });
+if (errors.length) {
+  for (const e of errors) logger.error("config error", { error: e });
+  process.exit(1);
+}
+if (config.usingDefaultKey) {
+  logger.warn(`KITCHEN_KEY が未設定のため、初期キー「${DEFAULT_KITCHEN_KEY}」を使っています。お店で使う前に必ず設定してください`);
+}
+
+const db = openDb(config.dbFile);
+const stopBackups = scheduleBackups(db, {
+  dir: config.backupDir, intervalHours: config.backupIntervalHours, keep: config.backupKeep, logger,
+});
+const server = createApp({
+  db,
+  kitchenKey: config.kitchenKey,
+  logger,
+  hoursEnforced: config.hoursEnforced,
+  trustProxy: config.trustProxy,
+  secureCookies: config.secureCookies,
+  sessionHours: config.sessionHours,
+});
+server.keepAliveTimeout = 65_000; // ロードバランサーのアイドルタイムアウト（多くは60秒）より長くする
+server.headersTimeout = 66_000;
 
 // backlog: 同時接続の待ち行列。OSの上限（macOSは既定128）を超える分はOS側で切り詰められます
-server.listen({ port: PORT, host: HOST, backlog: 511 }, () => {
+server.listen({ port: config.port, host: config.host, backlog: 511 }, () => {
   const lan = Object.values(os.networkInterfaces()).flat()
     .find((i) => i && i.family === "IPv4" && !i.internal)?.address;
-  console.log(`\n🍝 Trattoria Sole モバイルオーダー起動`);
-  console.log(`  お客様画面 : http://localhost:${PORT}/?table=1`);
-  if (lan) console.log(`  スマホから : http://${lan}:${PORT}/?table=1`);
-  console.log(`  キッチン   : http://localhost:${PORT}/kitchen  (キー: ${process.env.KITCHEN_KEY ? "環境変数 KITCHEN_KEY" : KITCHEN_KEY})`);
-  console.log(`  DB         : ${DB_FILE}\n`);
+  logger.info("server started", {
+    env: config.production ? "production" : "development",
+    port: config.port,
+    db: config.dbFile,
+    orderHours: config.hoursEnforced ? "enforced" : "off",
+  });
+  if (config.logFormat === "pretty") {
+    console.log(`\n🍝 Trattoria Sole モバイルオーダー`);
+    console.log(`  お客様画面 : http://localhost:${config.port}/?table=1`);
+    if (lan) console.log(`  スマホから : http://${lan}:${config.port}/?table=1`);
+    console.log(`  キッチン   : http://localhost:${config.port}/kitchen`);
+    console.log(`  死活監視   : http://localhost:${config.port}/healthz\n`);
+  }
 });
 
-function shutdown() {
-  server.close(() => { db.close(); process.exit(0); });
-  setTimeout(() => process.exit(0), 2000).unref();
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info("shutting down", { signal });
+  stopBackups();
+  server.closeStreams();
+  server.close(() => {
+    db.close();
+    process.exit(0);
+  });
+  server.closeIdleConnections?.();
+  setTimeout(() => process.exit(0), 5000).unref();
 }
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("unhandledRejection", (err) => logger.error("unhandled rejection", { error: err?.stack || String(err) }));
+process.on("uncaughtException", (err) => {
+  logger.error("uncaught exception", { error: err?.stack || String(err) });
+  process.exit(1); // 不明な状態で動き続けないよう終了し、プロセス管理側（Docker等）に再起動させる
+});

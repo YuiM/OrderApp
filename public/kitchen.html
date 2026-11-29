@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#1e1b1a">
   <title>キッチン | Trattoria Sole</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E👨‍🍳%3C/text%3E%3C/svg%3E">
+  <meta name="robots" content="noindex">
   <link rel="stylesheet" href="kitchen.css">
 </head>
 <body>
@@ -15,9 +16,10 @@
       <div class="login-logo">👨‍🍳</div>
       <h1>キッチン管理画面</h1>
       <p>Trattoria Sole</p>
+      <label for="keyInput" class="sr-only">キッチン用キー</label>
       <input type="password" id="keyInput" placeholder="キッチン用キー" autocomplete="current-password" required>
       <button type="submit" class="kbtn primary">ログイン</button>
-      <p class="login-error" id="loginError"></p>
+      <p class="login-error" id="loginError" role="alert"></p>
     </form>
   </section>
 
@@ -26,18 +28,21 @@
     <header class="k-header">
       <div class="k-brand">👨‍🍳 <strong>Trattoria Sole</strong> <span class="k-sub">キッチン</span></div>
       <nav class="k-tabs" role="tablist">
-        <button class="k-tab active" data-tab="board">注文 <span class="k-count" id="activeCount">0</span></button>
-        <button class="k-tab" data-tab="items">メニュー管理</button>
-        <button class="k-tab" data-tab="history">本日の注文</button>
+        <button class="k-tab active" data-tab="board" role="tab" aria-selected="true">注文 <span class="k-count" id="activeCount">0</span></button>
+        <button class="k-tab" data-tab="bills" role="tab" aria-selected="false">お会計 <span class="k-count soft" id="billCount">0</span></button>
+        <button class="k-tab" data-tab="items" role="tab" aria-selected="false">メニュー管理</button>
+        <button class="k-tab" data-tab="history" role="tab" aria-selected="false">本日の注文</button>
       </nav>
       <div class="k-right">
-        <span class="conn" id="conn" title="接続状態"><i></i><span>接続中</span></span>
+        <button class="kbtn small ordering-btn" id="orderingBtn">🟢 注文受付中</button>
+        <span class="conn" id="conn" title="接続状態" role="status"><i></i><span>接続中</span></span>
         <span class="clock" id="clock"></span>
         <button class="kbtn ghost small" id="soundBtn" title="新規注文の通知音">🔔 ON</button>
         <button class="kbtn ghost small" id="logoutBtn">ログアウト</button>
       </div>
     </header>
 
+    <div class="paused-banner" id="pausedBanner" role="status" hidden></div>
     <main class="k-main">
       <!-- 注文ボード -->
       <section id="boardTab" class="board">
@@ -55,7 +60,13 @@
         </div>
       </section>
 
-      <!-- 品切れ管理 -->
+      <!-- お会計 -->
+      <section id="billsTab" hidden>
+        <p class="hint">お会計がまだの注文を、店内飲食はテーブルごと、テイクアウトは注文ごとにまとめています。レジでお会計が済んだら「会計済みにする」を押してください。</p>
+        <div id="billsList" class="bills"></div>
+      </section>
+
+      <!-- メニュー管理 -->
       <section id="itemsTab" hidden>
         <div class="season-box">
           <div>
@@ -73,7 +84,7 @@
         <div class="stats" id="stats"></div>
         <div class="table-wrap">
           <table class="orders-table">
-            <thead><tr><th>No.</th><th>時刻</th><th>区分</th><th>内容</th><th>金額</th><th>状態</th></tr></thead>
+            <thead><tr><th>No.</th><th>時刻</th><th>区分</th><th>内容</th><th>金額</th><th>状態</th><th>会計</th></tr></thead>
             <tbody id="historyBody"></tbody>
           </table>
         </div>

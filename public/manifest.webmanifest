@@ -1,0 +1,15 @@
+{
+  "name": "Trattoria Sole モバイルオーダー",
+  "short_name": "Trattoria Sole",
+  "description": "お席のスマホからご注文いただけます",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faf7f2",
+  "theme_color": "#a8322d",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

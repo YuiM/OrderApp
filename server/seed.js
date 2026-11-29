@@ -3,6 +3,9 @@ export const SHOP = {
   name: "Trattoria Sole",
   subtitle: "トラットリア・ソーレ 恵比寿店",
   hours: "11:30–22:00",
+  openTime: "11:30",      // 注文受付の開始
+  lastOrder: "21:30",     // ラストオーダー（これ以降は注文を受け付けません）
+  closeTime: "22:00",     // 閉店（テイクアウトの受け取り時間の上限）
   closeHour: 22,
   taxRate: 10,
   tables: 16,
@@ -36,10 +39,10 @@ export const OPTION_GROUPS = {
   pizzaTopping: {
     name: "追加トッピング", required: false, type: "multi",
     choices: [
-      { name: "モッツァレラ増量", price: 300 },
+      { name: "モッツァレラ増量", price: 300, allergens: ["乳"] },
       { name: "生ハム", price: 400 },
       { name: "ルッコラ", price: 200 },
-      { name: "半熟卵", price: 150 },
+      { name: "半熟卵", price: 150, allergens: ["卵"] },
       { name: "辛味オイル", price: 0 },
     ],
   },
@@ -53,7 +56,7 @@ export const OPTION_GROUPS = {
   pastaTopping: {
     name: "トッピング", required: false, type: "multi",
     choices: [
-      { name: "パルミジャーノ追加", price: 200 },
+      { name: "パルミジャーノ追加", price: 200, allergens: ["乳"] },
       { name: "ブラックペッパー増し", price: 0 },
       { name: "唐辛子", price: 0 },
     ],
@@ -91,7 +94,7 @@ export const OPTION_GROUPS = {
   },
 };
 
-export const ITEMS = [
+const ITEM_LIST = [
   // アンティパスト
   { id: "a1", cat: "antipasto", name: "カプレーゼ", price: 980, emoji: "🍅", color: "#fde3dc",
     desc: "フレッシュモッツァレラと完熟トマト、バジル、EXVオリーブオイル。", kcal: 280, tags: ["定番"], options: [] },
@@ -221,3 +224,21 @@ export const ITEMS = [
   { id: "wi6", cat: "drink", seasons: ["winter"], name: "ヴィン・ブリュレ（ホットワイン）", price: 880, emoji: "🍷", color: "#f3dbe0",
     desc: "スパイスとオレンジで温めた赤ワイン。", kcal: 160, tags: [], options: [] },
 ];
+
+// アレルギー表示（食品表示法の特定原材料8品目）。
+// ※ サンプルデータです。実際の店舗では必ずレシピと仕入れ先の情報で確認・修正してください。
+export const ALLERGENS = ["卵", "乳", "小麦", "えび", "かに", "くるみ", "そば", "落花生"];
+const ITEM_ALLERGENS = {
+  a1: ["乳"], a2: [], a3: ["小麦"], a4: ["卵", "乳", "小麦"], a5: ["卵", "小麦", "えび"],
+  p1: ["乳", "小麦"], p2: ["乳", "小麦"], p3: ["乳", "小麦"], p4: ["卵", "乳", "小麦"], p5: ["小麦"],
+  s1: ["卵", "乳", "小麦"], s2: ["乳", "小麦"], s3: ["小麦", "えび"], s4: ["乳", "小麦"], s5: ["小麦"],
+  m1: [], m2: [], m3: [],
+  d1: ["卵", "乳", "小麦"], d2: ["乳"], d3: ["卵", "乳"], d4: ["卵", "乳", "小麦"],
+  w1: [], w2: [], w3: [], w4: [], w5: [], w6: [], w7: [], w8: ["乳"],
+  sp1: ["乳"], sp2: ["乳", "小麦"], sp3: ["小麦", "えび"], sp4: ["卵", "乳", "小麦"], sp5: [],
+  su1: ["乳"], su2: ["小麦"], su3: [], su4: [], su5: [],
+  au1: [], au2: ["乳", "小麦"], au3: ["卵", "乳", "小麦"], au4: ["乳", "小麦"], au5: [], au6: ["卵", "乳"], au7: [],
+  wi1: [], wi2: ["乳", "小麦"], wi3: ["卵", "乳", "小麦"], wi4: ["乳"], wi5: ["卵", "乳", "小麦"], wi6: [],
+};
+
+export const ITEMS = ITEM_LIST.map((it) => ({ ...it, allergens: ITEM_ALLERGENS[it.id] ?? [] }));

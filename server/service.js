@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { transaction } from "./db.js";
-import { SHOP, SEASONS } from "./seed.js";
+import { SHOP, SEASONS, ALLERGENS } from "./seed.js";
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -51,12 +51,51 @@ export function getSeasonInfo(db, now = new Date()) {
 }
 const inSeason = (seasons, seasonId) => seasons.length === 0 || seasons.includes(seasonId);
 
+// ---------------- 注文の受付状況（営業時間・一時停止） ----------------
+const minutesOf = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+const nowMinutes = (d) => d.getHours() * 60 + d.getMinutes();
+const getSetting = (db, key, fb = "") => db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value ?? fb;
+const putSetting = (db, key, value) =>
+  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+
+/**
+ * 今、注文を受け付けているか。
+ * reason: "open" | "paused"（キッチンが一時停止中）| "before_open" | "after_last_order"
+ * hoursEnforced=false の場合は営業時間を見ない（開発・デモ用）。
+ */
+export function getOrdering(db, now = new Date(), { hoursEnforced = true } = {}) {
+  const paused = getSetting(db, "ordering", "open") === "paused";
+  const t = nowMinutes(now);
+  let reason = "open";
+  if (paused) reason = "paused";
+  else if (hoursEnforced && t < minutesOf(SHOP.openTime)) reason = "before_open";
+  else if (hoursEnforced && t >= minutesOf(SHOP.lastOrder)) reason = "after_last_order";
+  const message = {
+    open: "",
+    paused: getSetting(db, "pause_message") || "ただいま混み合っているため、ご注文を一時停止しています。しばらくお待ちください。",
+    before_open: `ご注文は ${SHOP.openTime} から承ります。`,
+    after_last_order: `本日のご注文は終了しました（ラストオーダー ${SHOP.lastOrder}）。`,
+  }[reason];
+  return {
+    open: reason === "open", reason, message, paused,
+    pauseMessage: getSetting(db, "pause_message"),
+    openTime: SHOP.openTime, lastOrder: SHOP.lastOrder, closeTime: SHOP.closeTime, hoursEnforced,
+  };
+}
+
+export function setOrdering(db, { paused, message } = {}, now, opts) {
+  if (typeof paused !== "boolean") throw new HttpError(400, "paused は true/false で指定してください");
+  putSetting(db, "ordering", paused ? "paused" : "open");
+  if (message !== undefined) putSetting(db, "pause_message", cleanText(message, 100));
+  return getOrdering(db, now, opts);
+}
+
 // ---------------- メニュー ----------------
 /**
  * メニューを返す。お客様向けは現在の季節に提供する商品だけ、
  * キッチン向け（all: true）は全商品を返す。
  */
-export function getMenu(db, { all = false, now = new Date() } = {}) {
+export function getMenu(db, { all = false, now = new Date(), hoursEnforced = true } = {}) {
   const season = getSeasonInfo(db, now);
   const categories = db.prepare("SELECT id, name FROM categories ORDER BY sort").all();
   const optionGroups = {};
@@ -77,9 +116,11 @@ export function getMenu(db, { all = false, now = new Date() } = {}) {
     recommended: !!r.recommended,
     soldOut: !!r.sold_out,
     seasons: JSON.parse(r.seasons),
+    allergens: JSON.parse(r.allergens),
   })).filter((i) => all || inSeason(i.seasons, season.id));
   const seasons = SEASONS.map(({ months, ...s }) => s);
-  return { shop: { ...SHOP, season }, seasons, categories, optionGroups, items };
+  const ordering = getOrdering(db, now, { hoursEnforced });
+  return { shop: { ...SHOP, season, ordering }, seasons, allergens: ALLERGENS, categories, optionGroups, items };
 }
 
 export function setSoldOut(db, itemId, soldOut) {
@@ -96,8 +137,11 @@ const cleanText = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f
  * クライアントから受け取った注文内容を検証し、価格をサーバー側で再計算する。
  * クライアントが送ってきた価格は一切信用しない。
  */
-export function priceOrder(db, input) {
+export function priceOrder(db, input, now = new Date(), { hoursEnforced = true } = {}) {
   if (!isPlainObject(input)) throw new HttpError(400, "リクエスト形式が不正です");
+
+  const ordering = getOrdering(db, now, { hoursEnforced });
+  if (!ordering.open) throw new HttpError(409, ordering.message);
 
   const mode = input.mode;
   if (mode !== "eatin" && mode !== "takeout") throw new HttpError(400, "受け取り方法が不正です");
@@ -111,8 +155,12 @@ export function priceOrder(db, input) {
     }
   } else {
     pickupTime = cleanText(input.pickupTime, 20) || "できあがり次第";
-    if (pickupTime !== "できあがり次第" && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(pickupTime)) {
-      throw new HttpError(400, "受け取り時間が不正です");
+    if (pickupTime !== "できあがり次第") {
+      if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(pickupTime)) throw new HttpError(400, "受け取り時間が不正です");
+      const t = minutesOf(pickupTime);
+      if (hoursEnforced && (t < nowMinutes(now) || t > minutesOf(SHOP.closeTime))) {
+        throw new HttpError(400, `受け取り時間は現在から閉店（${SHOP.closeTime}）までの間で選んでください`);
+      }
     }
   }
 
@@ -122,8 +170,8 @@ export function priceOrder(db, input) {
   if (lines.length > MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています");
 
   const itemStmt = db.prepare("SELECT * FROM items WHERE id = ?");
-  const groups = getMenu(db, { all: true }).optionGroups;
-  const season = getSeasonInfo(db);
+  const groups = getMenu(db, { all: true, now }).optionGroups;
+  const season = getSeasonInfo(db, now);
 
   const priced = lines.map((line) => {
     if (!isPlainObject(line)) throw new HttpError(400, "注文明細が不正です");
@@ -193,13 +241,13 @@ export function priceOrder(db, input) {
  * （電波が不安定なときの再送や連打で二重注文にならないように）。
  * 戻り値: { order, created }
  */
-export function createOrder(db, input, now = new Date()) {
+export function createOrder(db, input, now = new Date(), opts = {}) {
   const requestId = typeof input?.requestId === "string" && /^[\w-]{8,64}$/.test(input.requestId) ? input.requestId : null;
   if (requestId) {
     const existing = db.prepare("SELECT id FROM orders WHERE request_id = ?").get(requestId);
     if (existing) return { order: getOrderById(db, existing.id), created: false };
   }
-  const o = priceOrder(db, input);
+  const o = priceOrder(db, input, now, opts);
   const date = businessDate(now);
   const ts = now.toISOString();
   const publicId = crypto.randomUUID();
@@ -251,6 +299,7 @@ function hydrate(db, row) {
     tax: row.tax,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    settledAt: row.settled_at,
     lines,
   };
 }
@@ -281,6 +330,9 @@ export function updateStatus(db, id, status, now = new Date()) {
   if (!TRANSITIONS[order.status].includes(status)) {
     throw new HttpError(409, `「${order.status}」から「${status}」へは変更できません`);
   }
+  if (status === "cancelled" && order.settledAt) {
+    throw new HttpError(409, "会計済みの注文は取り消せません。先にレジで返金のうえ、会計を取り消してください");
+  }
   db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?").run(status, now.toISOString(), id);
   return getOrderById(db, id);
 }
@@ -289,11 +341,80 @@ export function summary(db, date = businessDate()) {
   const row = db.prepare(`SELECT
       COUNT(*) AS orders,
       COALESCE(SUM(CASE WHEN status != 'cancelled' THEN total END), 0) AS sales,
-      COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0) AS cancelled
+      COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0) AS cancelled,
+      COALESCE(SUM(CASE WHEN status != 'cancelled' AND settled_at IS NOT NULL THEN total END), 0) AS settledSales,
+      COALESCE(SUM(CASE WHEN status != 'cancelled' AND settled_at IS NULL THEN total END), 0) AS unsettledSales,
+      COALESCE(SUM(CASE WHEN status != 'cancelled' AND settled_at IS NULL THEN 1 ELSE 0 END), 0) AS unsettled
     FROM orders WHERE business_date = ?`).get(date);
   const top = db.prepare(`SELECT l.name, SUM(l.qty) AS qty
     FROM order_lines l JOIN orders o ON o.id = l.order_id
     WHERE o.business_date = ? AND o.status != 'cancelled'
     GROUP BY l.item_id ORDER BY qty DESC, l.name LIMIT 5`).all(date);
-  return { date, orders: row.orders, sales: row.sales, cancelled: row.cancelled, topItems: top };
+  return {
+    date, orders: row.orders, sales: row.sales, cancelled: row.cancelled,
+    settledSales: row.settledSales, unsettledSales: row.unsettledSales, unsettled: row.unsettled, topItems: top,
+  };
+}
+
+// ---------------- レジでのお会計 ----------------
+/**
+ * 未会計の注文を、店内飲食はテーブルごと、テイクアウトは注文ごとにまとめて返す。
+ */
+export function listBills(db, date = businessDate()) {
+  const rows = db.prepare(`SELECT * FROM orders
+    WHERE business_date = ? AND status != 'cancelled' AND settled_at IS NULL ORDER BY id`).all(date);
+  const bills = new Map();
+  for (const r of rows) {
+    const o = hydrate(db, r);
+    const key = o.mode === "eatin" ? `table-${o.tableNo}` : `takeout-${o.id}`;
+    if (!bills.has(key)) {
+      bills.set(key, {
+        key, mode: o.mode, tableNo: o.tableNo, pickupTime: o.pickupTime,
+        customerName: o.customerName, orders: [], total: 0, tax: 0, firstAt: o.createdAt, allServed: true,
+      });
+    }
+    const b = bills.get(key);
+    b.orders.push(o);
+    b.total += o.total;
+    if (o.status !== "served") b.allServed = false;
+    if (!b.customerName && o.customerName) b.customerName = o.customerName;
+  }
+  return [...bills.values()].map((b) => ({ ...b, tax: taxOf(b.total), orderIds: b.orders.map((o) => o.id) }))
+    .sort((a, b) => (a.mode === b.mode ? (a.tableNo ?? 0) - (b.tableNo ?? 0) || a.firstAt.localeCompare(b.firstAt) : a.mode === "eatin" ? -1 : 1));
+}
+
+/** 指定した注文をまとめて会計済みにする（取り消すときは settled=false） */
+export function settleOrders(db, orderIds, settled = true, now = new Date()) {
+  if (!Array.isArray(orderIds) || orderIds.length === 0 || orderIds.length > 200 || !orderIds.every(Number.isInteger)) {
+    throw new HttpError(400, "orderIds は注文IDの配列で指定してください");
+  }
+  return transaction(db, () => {
+    const get = db.prepare("SELECT id, status, settled_at FROM orders WHERE id = ?");
+    for (const id of orderIds) {
+      const o = get.get(id);
+      if (!o) throw new HttpError(404, `注文 ${id} が見つかりません`);
+      if (o.status === "cancelled") throw new HttpError(409, "取り消し済みの注文は会計できません");
+    }
+    const ts = now.toISOString();
+    const upd = db.prepare("UPDATE orders SET settled_at = ?, updated_at = ? WHERE id = ?");
+    for (const id of orderIds) upd.run(settled ? ts : null, ts, id);
+    return orderIds.map((id) => getOrderById(db, id));
+  });
+}
+
+// ---------------- スタッフのログインセッション ----------------
+const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
+export function createSession(db, ttlMs, now = new Date()) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now.toISOString());
+  db.prepare("INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)").run(sha256(token), new Date(now.getTime() + ttlMs).toISOString());
+  return token;
+}
+export function checkSession(db, token, now = new Date()) {
+  if (!token || token.length > 100) return false;
+  const row = db.prepare("SELECT expires_at FROM sessions WHERE token_hash = ?").get(sha256(token));
+  return !!row && row.expires_at > now.toISOString();
+}
+export function deleteSession(db, token) {
+  if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
 }

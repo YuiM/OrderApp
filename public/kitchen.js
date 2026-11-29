@@ -12,61 +12,77 @@
     get(k, fb) { try { const v = localStorage.getItem(k); return v ?? fb; } catch { return fb; } },
     set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
   };
+  store.set("ts_kitchen_key", null); // 旧バージョンが端末に保存していたキーを消す（現在はCookieで認証）
 
   const state = {
-    key: store.get("ts_kitchen_key", ""),
     sound: store.get("ts_kitchen_sound", "on") === "on",
     tab: "board",
     orders: new Map(), // id -> order (進行中のみ)
     fresh: new Set(),  // 新着ハイライト
     menu: null,
+    ordering: null,
+    bills: [],
   };
   let es = null;
 
+  class AuthError extends Error {}
   async function api(path, opts = {}) {
     const res = await fetch(path, {
       ...opts,
-      headers: { "Content-Type": "application/json", "X-Kitchen-Key": state.key, ...(opts.headers || {}) },
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
     });
     const body = await res.json().catch(() => ({}));
-    if (res.status === 401) { logout("キーが正しくありません"); throw new Error(body.error); }
+    if (res.status === 401 && path !== "/api/kitchen/login") {
+      showLogin("ログインの有効期限が切れました。もう一度ログインしてください");
+      throw new AuthError(body.error);
+    }
     if (!res.ok) throw new Error(body.error || `通信エラー（${res.status}）`);
     return body;
   }
+  const report = (e) => { if (!(e instanceof AuthError)) toast(e.message); };
 
   // ---------- ログイン ----------
   async function login(key) {
-    state.key = key;
     try {
-      await api("/api/kitchen/summary");
-    } catch {
+      await api("/api/kitchen/login", { method: "POST", body: JSON.stringify({ key }) });
+    } catch (e) {
+      $("#loginError").textContent = e.message;
       return false;
     }
-    store.set("ts_kitchen_key", key);
-    $("#loginView").hidden = true;
-    $("#kitchenView").hidden = false;
-    await loadActive();
-    connect();
+    await enterApp();
     return true;
   }
-  function logout(msg = "") {
+  async function enterApp() {
+    $("#loginView").hidden = true;
+    $("#kitchenView").hidden = false;
+    $("#keyInput").value = "";
+    await Promise.all([loadActive(), loadOrdering(), loadBills()]);
+    connect();
+  }
+  function showLogin(msg = "") {
     es?.close(); es = null;
-    state.key = "";
-    store.set("ts_kitchen_key", null);
     $("#kitchenView").hidden = true;
     $("#loginView").hidden = false;
     $("#loginError").textContent = msg;
-    $("#keyInput").value = "";
     $("#keyInput").focus();
+  }
+  async function logout() {
+    try { await fetch("/api/kitchen/logout", { method: "POST", credentials: "same-origin" }); } catch {}
+    showLogin();
   }
 
   // ---------- リアルタイム接続 ----------
   function connect() {
     es?.close();
     setConn("wait");
-    es = new EventSource(`/api/kitchen/events?key=${encodeURIComponent(state.key)}`);
-    es.onopen = () => { setConn("ok"); loadActive(); }; // 再接続時に取りこぼしを補完
-    es.onerror = () => setConn("ng");
+    es = new EventSource("/api/kitchen/events"); // ログインCookieで認証（URLにキーを載せない）
+    es.onopen = () => { setConn("ok"); loadActive(); loadOrdering(); loadBills(); }; // 再接続時に取りこぼしを補完
+    es.onerror = async () => {
+      setConn("ng");
+      // ログイン切れで接続できないのか、単なる通信断かを確認する
+      try { await api("/api/kitchen/me"); } catch { /* showLogin 済み、または通信断（自動再接続を待つ） */ }
+    };
     es.addEventListener("created", (ev) => {
       const o = JSON.parse(ev.data);
       state.orders.set(o.id, o);
@@ -75,6 +91,7 @@
       renderBoard();
       chime();
       toast(`🆕 新規注文 No.${pad(o.orderNo)}（${o.mode === "eatin" ? `${o.tableNo}番テーブル` : "テイクアウト"}）`);
+      loadBills();
       if (state.tab === "history") loadHistory();
     });
     es.addEventListener("updated", (ev) => {
@@ -82,8 +99,11 @@
       if (["received", "cooking", "ready"].includes(o.status)) state.orders.set(o.id, o);
       else state.orders.delete(o.id);
       renderBoard();
+      loadBills();
       if (state.tab === "history") loadHistory();
     });
+    es.addEventListener("bills", () => loadBills());
+    es.addEventListener("ordering", (ev) => { state.ordering = JSON.parse(ev.data); renderOrdering(); });
     es.addEventListener("season", (ev) => {
       if (!state.menu) return;
       state.menu.shop.season = JSON.parse(ev.data);
@@ -101,13 +121,43 @@
     c.querySelector("span").textContent = s === "ok" ? "リアルタイム" : s === "ng" ? "再接続中…" : "接続中";
   }
 
+  // ---------- 注文の受付（一時停止） ----------
+  async function loadOrdering() {
+    try { state.ordering = await api("/api/kitchen/ordering"); renderOrdering(); } catch (e) { report(e); }
+  }
+  function renderOrdering() {
+    const o = state.ordering;
+    if (!o) return;
+    const btn = $("#orderingBtn");
+    btn.classList.toggle("paused", !o.open);
+    btn.textContent = o.paused ? "⏸ 受付停止中" : o.open ? "🟢 注文受付中" : "🕘 営業時間外";
+    btn.title = o.open ? "クリックで注文の受付を一時停止" : o.message;
+    $("#pausedBanner").hidden = !o.paused;
+    $("#pausedBanner").textContent = o.paused ? `⏸ 注文の受付を一時停止しています（お客様への表示：「${o.message}」）` : "";
+  }
+  async function toggleOrdering() {
+    const pausing = !state.ordering?.paused;
+    let message;
+    if (pausing) {
+      message = prompt("注文の受付を一時停止します。\nお客様の画面に表示するメッセージ（空欄なら標準の文言）:", state.ordering?.pauseMessage || "");
+      if (message === null) return; // キャンセル
+    } else if (!confirm("注文の受付を再開しますか？")) {
+      return;
+    }
+    try {
+      state.ordering = await api("/api/kitchen/ordering", { method: "PATCH", body: JSON.stringify({ paused: pausing, message }) });
+      renderOrdering();
+      toast(pausing ? "注文の受付を一時停止しました" : "注文の受付を再開しました");
+    } catch (e) { report(e); }
+  }
+
   // ---------- 注文ボード ----------
   async function loadActive() {
     try {
       const list = await api("/api/kitchen/orders?scope=active");
       state.orders = new Map(list.map((o) => [o.id, o]));
       renderBoard();
-    } catch (e) { toast(e.message); }
+    } catch (e) { report(e); }
   }
 
   const NEXT = {
@@ -124,14 +174,14 @@
       ? `<span class="t-where">🍽 ${o.tableNo}番</span>`
       : `<span class="t-where takeout">🛍 ${esc(o.pickupTime)}</span>`;
     const next = NEXT[o.status];
-    return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""}">
+    return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""}" aria-label="注文 ${pad(o.orderNo)}">
       <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過</span></div>
       ${o.customerName ? `<div class="t-meta">${esc(o.customerName)} 様</div>` : ""}
       <ul class="t-lines">${o.lines.map((l) => `<li><span class="q">×${l.qty}</span><span>${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span></li>`).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">
         ${BACK[o.status] ? `<button class="kbtn link" data-id="${o.id}" data-to="${BACK[o.status]}">戻す</button>` : ""}
-        ${o.status !== "ready" ? `<button class="kbtn link" data-id="${o.id}" data-to="cancelled" data-confirm="1">取消</button>` : ""}
+        ${o.status !== "ready" && !o.settledAt ? `<button class="kbtn link" data-id="${o.id}" data-to="cancelled" data-confirm="1">取消</button>` : ""}
         <button class="kbtn ${next.cls}" data-id="${o.id}" data-to="${next.to}">${next.label}</button>
       </div>
     </article>`;
@@ -145,8 +195,7 @@
       $(`#col-${s}`).innerHTML = list.length ? list.map(ticket).join("") : `<div class="col-empty">なし</div>`;
       $(`#cnt-${s}`).textContent = list.length;
     }
-    const active = groups.received.length + groups.cooking.length;
-    $("#activeCount").textContent = active;
+    $("#activeCount").textContent = groups.received.length + groups.cooking.length;
     document.title = (groups.received.length ? `(${groups.received.length}) ` : "") + "キッチン | Trattoria Sole";
   }
 
@@ -162,17 +211,67 @@
       else state.orders.delete(id);
       renderBoard();
     } catch (e) {
-      toast(e.message);
+      report(e);
       btn.disabled = false;
     }
   }
 
-  // ---------- 品切れ管理 ----------
+  // ---------- お会計（レジ） ----------
+  async function loadBills() {
+    try {
+      state.bills = await api("/api/kitchen/bills");
+      $("#billCount").textContent = state.bills.length;
+      if (state.tab === "bills") renderBills();
+    } catch (e) { report(e); }
+  }
+  const plain = (html) => html.replace(/<[^>]+>/g, "");
+  function renderBills() {
+    const list = state.bills;
+    $("#billsList").innerHTML = list.length ? list.map((b) => {
+      const title = b.mode === "eatin"
+        ? `🍽 ${b.tableNo}番テーブル`
+        : `🛍 テイクアウト No.${pad(b.orders[0].orderNo)}${b.customerName ? `（${esc(b.customerName)} 様）` : ""}`;
+      const lines = b.orders.flatMap((o) => o.lines);
+      return `<article class="bill" aria-label="${esc(plain(title))}">
+        <header class="bill-head">
+          <h3>${title}</h3>
+          <span class="bill-meta">${b.orders.length}件の注文・${hm(b.firstAt)}〜${b.pickupTime ? `・受取 ${esc(b.pickupTime)}` : ""}</span>
+          ${b.allServed ? "" : `<span class="bill-warn">提供前の料理あり</span>`}
+        </header>
+        <ul class="bill-lines">${lines.map((l) => `
+          <li><span class="bl-name">${esc(l.name)}${l.optionLabel ? `<small>${esc(l.optionLabel)}</small>` : ""}</span><span class="bl-qty">×${l.qty}</span><span class="bl-sum">${yen(l.unitPrice * l.qty)}</span></li>`).join("")}
+        </ul>
+        <footer class="bill-foot">
+          <div class="bill-total"><small>合計（税込・うち消費税 ${yen(b.tax)}）</small><strong>${yen(b.total)}</strong></div>
+          <button class="kbtn go-ready settle" data-settle="${b.orderIds.join(",")}" data-title="${esc(plain(title))}" data-total="${b.total}">会計済みにする</button>
+        </footer>
+      </article>`;
+    }).join("") : `<div class="col-empty">未会計の注文はありません</div>`;
+  }
+  async function settle(btn, settled = true) {
+    const ids = btn.dataset.settle.split(",").map(Number);
+    const msg = settled
+      ? `${btn.dataset.title}\n合計 ${yen(Number(btn.dataset.total))} を会計済みにしますか？`
+      : "この注文の会計を取り消して、未会計に戻しますか？";
+    if (!confirm(msg)) return;
+    btn.disabled = true;
+    try {
+      await api("/api/kitchen/bills/settle", { method: "POST", body: JSON.stringify({ orderIds: ids, settled }) });
+      toast(settled ? "会計済みにしました" : "未会計に戻しました");
+      await loadBills();
+      if (state.tab === "history") loadHistory();
+    } catch (e) {
+      report(e);
+      btn.disabled = false;
+    }
+  }
+
+  // ---------- メニュー管理（品切れ・季節） ----------
   async function loadItems() {
     try {
       state.menu = await api("/api/kitchen/menu");
       renderItems();
-    } catch (e) { toast("メニューを取得できませんでした"); }
+    } catch (e) { report(e); }
   }
   function renderItems() {
     const m = state.menu;
@@ -189,8 +288,8 @@
       <h3 class="cat-title">${esc(c.name)}</h3>
       ${m.items.filter((i) => i.cat === c.id).map((i) => `
         <label class="item-row ${i.soldOut ? "off" : ""} ${out(i) ? "out" : ""}">
-          <span class="em">${i.emoji}</span>
-          <span class="nm">${esc(i.name)}${badges(i)}<small>${yen(i.price)}・${i.soldOut ? "品切れ中" : "販売中"}</small></span>
+          <span class="em" aria-hidden="true">${i.emoji}</span>
+          <span class="nm">${esc(i.name)}${badges(i)}<small>${yen(i.price)}・${i.soldOut ? "品切れ中" : "販売中"}${i.allergens.length ? `・${i.allergens.map(esc).join("/")}` : ""}</small></span>
           <span class="switch"><input type="checkbox" data-item="${i.id}" ${i.soldOut ? "" : "checked"} aria-label="${esc(i.name)}を販売"><span></span></span>
         </label>`).join("")}`).join("");
   }
@@ -207,19 +306,21 @@
     } catch (e) {
       input.checked = !input.checked;
       input.disabled = false;
-      toast(e.message);
+      report(e);
     }
   }
 
-  // ---------- 本日の注文 ----------
+  // ---------- 本日の注文・売上 ----------
   const STATUS_LABEL = { received: "受付", cooking: "調理中", ready: "提供待ち", served: "提供済み", cancelled: "取消" };
   async function loadHistory() {
     try {
       const [list, sum] = await Promise.all([api("/api/kitchen/orders?scope=all"), api("/api/kitchen/summary")]);
+      const valid = sum.orders - sum.cancelled;
       $("#stats").innerHTML = `
         <div class="stat"><small>本日の売上（税込）</small><strong>${yen(sum.sales)}</strong></div>
-        <div class="stat"><small>注文数</small><strong>${sum.orders - sum.cancelled}</strong> <small style="display:inline">件（取消 ${sum.cancelled}）</small></div>
-        <div class="stat"><small>客単価</small><strong>${yen(sum.orders - sum.cancelled ? Math.round(sum.sales / (sum.orders - sum.cancelled)) : 0)}</strong></div>
+        <div class="stat"><small>会計済み / 未会計</small><strong>${yen(sum.settledSales)}</strong> <small style="display:inline">/ ${yen(sum.unsettledSales)}（${sum.unsettled}件）</small></div>
+        <div class="stat"><small>注文数</small><strong>${valid}</strong> <small style="display:inline">件（取消 ${sum.cancelled}）</small></div>
+        <div class="stat"><small>客単価（注文あたり）</small><strong>${yen(valid ? Math.round(sum.sales / valid) : 0)}</strong></div>
         <div class="stat"><small>人気メニュー</small><ol>${sum.topItems.map((t) => `<li>${esc(t.name)}（${t.qty}）</li>`).join("") || "<li>—</li>"}</ol></div>`;
       $("#historyBody").innerHTML = list.map((o) => `<tr>
         <td><b>${pad(o.orderNo)}</b></td>
@@ -228,8 +329,11 @@
         <td>${o.lines.map((l) => `${esc(l.name)} ×${l.qty}`).join("<br>")}</td>
         <td class="num">${yen(o.total)}</td>
         <td><span class="pill ${o.status}">${STATUS_LABEL[o.status]}</span></td>
-      </tr>`).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--muted)">本日の注文はまだありません</td></tr>`;
-    } catch (e) { toast(e.message); }
+        <td>${o.status === "cancelled" ? "—" : o.settledAt
+          ? `<span class="pill ready">済 ${hm(o.settledAt)}</span> <button class="kbtn link" data-settle="${o.id}" data-unsettle="1">取消</button>`
+          : `<span class="pill received">未</span>`}</td>
+      </tr>`).join("") || `<tr><td colspan="7" style="text-align:center;color:var(--muted)">本日の注文はまだありません</td></tr>`;
+    } catch (e) { report(e); }
   }
 
   // ---------- 通知音 ----------
@@ -269,10 +373,13 @@
 
   function switchTab(tab) {
     state.tab = tab;
-    $$(".k-tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
-    $("#boardTab").hidden = tab !== "board";
-    $("#itemsTab").hidden = tab !== "items";
-    $("#historyTab").hidden = tab !== "history";
+    $$(".k-tab").forEach((t) => {
+      const on = t.dataset.tab === tab;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", String(on));
+    });
+    for (const id of ["board", "bills", "items", "history"]) $(`#${id}Tab`).hidden = tab !== id;
+    if (tab === "bills") { renderBills(); loadBills(); }
     if (tab === "items") loadItems();
     if (tab === "history") loadHistory();
   }
@@ -282,9 +389,13 @@
     e.preventDefault();
     $("#loginError").textContent = "";
     initAudio(); // ブラウザの制約上、ユーザー操作時に音声を有効化しておく
-    if (!(await login($("#keyInput").value))) $("#loginError").textContent = "キーが正しくありません";
+    const btn = e.submitter;
+    if (btn) btn.disabled = true;
+    await login($("#keyInput").value);
+    if (btn) btn.disabled = false;
   });
   $("#logoutBtn").onclick = () => logout();
+  $("#orderingBtn").onclick = () => toggleOrdering();
   $("#soundBtn").onclick = () => {
     state.sound = !state.sound;
     store.set("ts_kitchen_sound", state.sound ? "on" : "off");
@@ -295,7 +406,9 @@
   $$(".k-tab").forEach((t) => (t.onclick = () => switchTab(t.dataset.tab)));
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-to]");
-    if (b) changeStatus(b);
+    if (b) return changeStatus(b);
+    const s = e.target.closest("button[data-settle]");
+    if (s) return settle(s, !s.dataset.unsettle);
   });
   $("#itemsList").addEventListener("change", (e) => { if (e.target.dataset.item) toggleItem(e.target); });
   $("#seasonSwitch").addEventListener("click", async (e) => {
@@ -306,14 +419,17 @@
       state.menu.shop.season = season;
       renderItems();
       toast(season.mode === "auto" ? `季節を自動判定に戻しました（${season.emoji}${season.name}）` : `${season.emoji}${season.name}メニューに切り替えました`);
-    } catch (err) { toast(err.message); }
+    } catch (err) { report(err); }
   });
 
   const tick = () => { const d = new Date(); $("#clock").textContent = `${d.getHours()}:${pad(d.getMinutes())}`; };
   tick();
   setInterval(tick, 10000);
   setInterval(() => { if (state.tab === "board" && state.orders.size) renderBoard(); }, 30000); // 経過時間の更新
+  setInterval(() => { if (!$("#kitchenView").hidden) loadOrdering(); }, 60000); // 営業時間の切り替わりを反映
 
-  if (state.key) login(state.key).then((ok) => { if (!ok) logout(); });
-  else $("#keyInput").focus();
+  // すでにログイン済み（Cookieが有効）ならそのまま開く
+  fetch("/api/kitchen/me", { credentials: "same-origin" })
+    .then((r) => (r.ok ? enterApp() : showLogin()))
+    .catch(() => showLogin("サーバーに接続できません"));
 })();
