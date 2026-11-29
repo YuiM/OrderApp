@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="ペローニ（瓶ビール）">
+<defs><radialGradient id="g" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<rect width="400" height="300" fill="#fdf1cf"/><rect width="400" height="300" fill="url(#g)"/>
+<ellipse cx="200" cy="262" rx="60" ry="10" fill="#000" opacity=".12"/><path d="M180 30h40v40c22 16 26 34 26 60v116c0 8-8 12-46 12s-46-4-46-12v-116c0-26 4-44 26-60z" fill="#3f6b3a"/><rect x="166" y="140" width="68" height="60" rx="6" fill="#f4efe2"/><rect x="166" y="160" width="68" height="18" fill="#1f3f8a"/><rect x="178" y="24" width="44" height="14" rx="4" fill="#c9a640"/><path d="M174 90c-4 20-4 60 0 140" stroke="#ffffff" stroke-width="6" opacity=".25"/>
+</svg>

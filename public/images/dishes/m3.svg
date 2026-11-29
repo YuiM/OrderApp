@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="若鶏のディアボラ風">
+<defs><radialGradient id="g" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<rect width="400" height="300" fill="#f6ead6"/><rect width="400" height="300" fill="url(#g)"/>
+<ellipse cx="200" cy="162" rx="150" ry="120" fill="#000" opacity=".10"/><circle cx="200" cy="150" r="140" fill="#ffffff" /><circle cx="200" cy="150" r="140" fill="none" stroke="#e8e2d8" stroke-width="3"/><circle cx="200" cy="150" r="108" fill="#fffdf8" /><circle cx="200" cy="150" r="108" fill="none" stroke="#efe9df" stroke-width="2"/><path d="M140 140c10-40 110-50 130-10 10 30-20 60-70 60s-70-20-60-50z" fill="#c9792f" stroke="#8f4f1a" stroke-width="3"/><path d="M160 140l90-14M165 160l90-14" stroke="#7a3d12" stroke-width="5" stroke-linecap="round" opacity=".7"/><path d="M0 0c6-9 16-9 22 0-6 9-16 9-22 0z" fill="#3f8f4f" transform="translate(210 112) rotate(-20) scale(1.2)"/><path d="M250 190l22-22" stroke="#f4e05a" stroke-width="12" stroke-linecap="round"/>
+</svg>

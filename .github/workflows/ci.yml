@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: for f in server/*.js public/*.js scripts/*.js; do node --check "$f"; done
+      - name: Test
+        run: npm test
+        env:
+          TZ: Asia/Tokyo
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t trattoria-sole-order .
+      - name: Smoke test
+        run: |
+          docker run -d --name app -p 3000:3000 -e KITCHEN_KEY=ci-test-key-123456 -e SECURE_COOKIES=false trattoria-sole-order
+          for i in $(seq 1 20); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
+          curl -fs http://localhost:3000/api/menu > /dev/null
+          docker logs app

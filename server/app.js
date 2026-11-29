@@ -1,14 +1,20 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   HttpError, getMenu, setSoldOut, createOrder, getOrderByPublicId, toCustomerView,
-  listOrders, updateStatus, summary,
+  listOrders, updateStatus, summary, setSeasonMode, getOrdering, setOrdering,
+  listBills, settleOrders, createSession, checkSession, deleteSession, businessDate,
+  createCall, listOpenCalls, handleCall,
 } from "./service.js";
+import {
+  securityHeaders, RateLimiter, pickEncoding, compress, etagOf, parseCookies, safeEqual,
+} from "./http-utils.js";
+import { silentLogger } from "./logger.js";
 
 const PUBLIC_DIR = path.resolve(fileURLToPath(new URL("../public", import.meta.url)));
+const VERSION = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -17,15 +23,49 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
-  ".webmanifest": "application/manifest+json",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
 };
+const COMPRESSIBLE = /^(text\/|application\/(json|manifest\+json|javascript)|image\/svg)/;
 const MAX_BODY = 64 * 1024;
+const SESSION_COOKIE = "ts_staff";
 
-export function createApp({ db, kitchenKey, log = console.log }) {
+/**
+ * HTTPサーバーを作る。
+ * options:
+ *   db, kitchenKey            必須
+ *   logger                    { info, warn, error }
+ *   clock                     () => Date（テスト用に時刻を差し替えられる）
+ *   hoursEnforced             営業時間外の注文を断るか
+ *   trustProxy, secureCookies 本番のHTTPS・リバースプロキシ向け
+ *   sessionHours              スタッフのログイン有効時間
+ *   limits                    回数制限の上書き（テスト用）
+ */
+export function createApp({
+  db, kitchenKey, logger = silentLogger, clock = () => new Date(), hoursEnforced = true,
+  trustProxy = false, secureCookies = false, sessionHours = 12, limits = {},
+}) {
+  const startedAt = Date.now();
+  const headers = securityHeaders({ hsts: secureCookies });
+  const L = {
+    ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10, ...limits,
+  };
+  const orderIpLimiter = new RateLimiter({ limit: L.ordersPerIp, windowMs: 10 * 60_000 });
+  const orderTableLimiter = new RateLimiter({ limit: L.ordersPerTable, windowMs: 10 * 60_000 });
+  const loginLimiter = new RateLimiter({ limit: L.loginPerIp, windowMs: 10 * 60_000 });
+  const callLimiter = new RateLimiter({ limit: L.callsPerTable, windowMs: 10 * 60_000 });
+  const opts = () => ({ hoursEnforced });
+
   // ---------- Server-Sent Events ----------
-  const clients = new Set(); // {res, kind: 'kitchen' | 'order', publicId?}
+  const clients = new Set(); // {res, ip, kind: 'kitchen' | 'order', publicId?}
 
   function sseOpen(req, res, meta) {
+    const ip = clientIp(req);
+    let perIp = 0;
+    for (const c of clients) if (c.ip === ip) perIp++;
+    if (clients.size >= L.sseTotal || perIp >= L.ssePerIp) {
+      throw new HttpError(503, "ただいま接続が混み合っています。しばらくしてから再度お試しください");
+    }
     res.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
@@ -33,7 +73,7 @@ export function createApp({ db, kitchenKey, log = console.log }) {
       "X-Accel-Buffering": "no",
     });
     res.write("retry: 3000\n\n");
-    const client = { res, ...meta };
+    const client = { res, ip, ...meta };
     clients.add(client);
     req.on("close", () => clients.delete(client));
     return client;
@@ -41,14 +81,14 @@ export function createApp({ db, kitchenKey, log = console.log }) {
   function send(client, event, data) {
     client.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   }
+  function toKitchen(event, data) {
+    for (const c of clients) if (c.kind === "kitchen") send(c, event, data);
+  }
   function publishOrder(order, event) {
     for (const c of clients) {
       if (c.kind === "kitchen") send(c, event, order);
       else if (c.kind === "order" && c.publicId === order.publicId) send(c, "status", toCustomerView(order));
     }
-  }
-  function publishMenu(change) {
-    for (const c of clients) if (c.kind === "kitchen") send(c, "item", change);
   }
   const heartbeat = setInterval(() => {
     for (const c of clients) c.res.write(": ping\n\n");
@@ -56,15 +96,28 @@ export function createApp({ db, kitchenKey, log = console.log }) {
   heartbeat.unref();
 
   // ---------- helpers ----------
-  function json(res, status, body) {
-    const data = JSON.stringify(body);
-    res.writeHead(status, {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Content-Length": Buffer.byteLength(data),
-    });
-    res.end(data);
+  function clientIp(req) {
+    if (trustProxy) {
+      const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+      if (fwd) return fwd;
+    }
+    return req.socket.remoteAddress || "unknown";
   }
+
+  function json(req, res, status, body, extra = {}) {
+    let data = Buffer.from(JSON.stringify(body));
+    const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra };
+    const enc = data.length > 1024 ? pickEncoding(req) : null;
+    if (enc) {
+      data = compress(data, enc);
+      h["Content-Encoding"] = enc;
+      h.Vary = "Accept-Encoding";
+    }
+    h["Content-Length"] = data.length;
+    res.writeHead(status, h);
+    res.end(req.method === "HEAD" ? undefined : data);
+  }
+
   function readJson(req) {
     return new Promise((resolve, reject) => {
       const type = req.headers["content-type"] || "";
@@ -83,52 +136,110 @@ export function createApp({ db, kitchenKey, log = console.log }) {
       req.on("error", reject);
     });
   }
-  function isKitchen(req, url) {
-    const given = String(req.headers["x-kitchen-key"] || url.searchParams.get("key") || "");
-    const a = crypto.createHash("sha256").update(given).digest();
-    const b = crypto.createHash("sha256").update(kitchenKey).digest();
-    return given.length > 0 && crypto.timingSafeEqual(a, b);
+
+  function limited(result, message) {
+    if (result.ok) return;
+    const err = new HttpError(429, message, "rate_limited");
+    err.headers = { "Retry-After": String(result.retryAfter) };
+    throw err;
   }
-  function requireKitchen(req, url) {
-    if (!isKitchen(req, url)) throw new HttpError(401, "キッチン用キーが正しくありません");
+
+  function sessionCookie(value, maxAgeSec) {
+    return [
+      `${SESSION_COOKIE}=${value}`, "Path=/api/kitchen", "HttpOnly", "SameSite=Strict",
+      `Max-Age=${maxAgeSec}`, ...(secureCookies ? ["Secure"] : []),
+    ].join("; ");
+  }
+
+  /** スタッフ認証：ログインCookie、または X-Kitchen-Key ヘッダー（外部連携・スクリプト用） */
+  function requireKitchen(req) {
+    const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+    const viaCookie = checkSession(db, token, clock());
+    if (!viaCookie && !safeEqual(req.headers["x-kitchen-key"] || "", kitchenKey)) {
+      throw new HttpError(401, "ログインが必要です");
+    }
+    // Cookie認証で状態を変える操作は、同じサイトからのリクエストだけ受け付ける（CSRF対策）
+    if (viaCookie && req.method !== "GET" && req.method !== "HEAD") {
+      const origin = req.headers.origin;
+      if (origin) {
+        let host;
+        try { host = new URL(origin).host; } catch { host = ""; }
+        if (host !== req.headers.host) throw new HttpError(403, "別のサイトからの操作は受け付けません");
+      }
+    }
+  }
+
+  // ---------- 静的ファイル（圧縮・ETag付きでメモリにキャッシュ） ----------
+  const staticCache = new Map(); // file -> { mtimeMs, size, type, etag, raw, gzip?, br? }
+
+  function loadStatic(file, stat) {
+    const hit = staticCache.get(file);
+    if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit;
+    const raw = fs.readFileSync(file);
+    const type = MIME[path.extname(file)] || "application/octet-stream";
+    const entry = { mtimeMs: stat.mtimeMs, size: stat.size, type, etag: etagOf(raw), raw };
+    staticCache.set(file, entry);
+    return entry;
   }
 
   function serveStatic(req, res, pathname) {
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "Method Not Allowed");
     const alias = { "/": "/index.html", "/kitchen": "/kitchen.html" };
-    const rel = alias[pathname] || pathname;
-    const file = path.resolve(PUBLIC_DIR, "." + decodeURIComponent(rel));
+    let rel = alias[pathname] || pathname;
+    try { rel = decodeURIComponent(rel); } catch { throw new HttpError(400, "URLが不正です"); }
+    if (rel.includes("\0")) throw new HttpError(400, "URLが不正です");
+    const file = path.resolve(PUBLIC_DIR, "." + rel);
     if (!file.startsWith(PUBLIC_DIR + path.sep)) throw new HttpError(404, "Not Found");
     let stat;
     try { stat = fs.statSync(file); } catch { throw new HttpError(404, "Not Found"); }
     if (!stat.isFile()) throw new HttpError(404, "Not Found");
-    res.writeHead(200, {
-      "Content-Type": MIME[path.extname(file)] || "application/octet-stream",
-      "Content-Length": stat.size,
-      "Cache-Control": "no-cache",
-      "X-Content-Type-Options": "nosniff",
-    });
-    if (req.method === "HEAD") return res.end();
-    fs.createReadStream(file).pipe(res);
+
+    const entry = loadStatic(file, stat);
+    const h = { "Content-Type": entry.type, ETag: entry.etag, "Cache-Control": "no-cache", Vary: "Accept-Encoding" };
+    if (req.headers["if-none-match"] === entry.etag) {
+      res.writeHead(304, h);
+      return res.end();
+    }
+    let body = entry.raw;
+    const enc = COMPRESSIBLE.test(entry.type) && entry.raw.length > 512 ? pickEncoding(req) : null;
+    if (enc) {
+      entry[enc] ??= compress(entry.raw, enc, { level: "max" });
+      body = entry[enc];
+      h["Content-Encoding"] = enc;
+    }
+    h["Content-Length"] = body.length;
+    res.writeHead(200, h);
+    res.end(req.method === "HEAD" ? undefined : body);
   }
 
   // ---------- routes ----------
-  async function route(req, res) {
-    const url = new URL(req.url, "http://localhost");
+  async function route(req, res, url) {
     const p = url.pathname;
     const m = req.method;
+    const now = clock();
     let match;
+
+    if (p === "/healthz" && (m === "GET" || m === "HEAD")) {
+      db.prepare("SELECT 1").get(); // DBが応答しなければ例外 → 500
+      return json(req, res, 200, { status: "ok", version: VERSION, uptimeSec: Math.round((Date.now() - startedAt) / 1000) });
+    }
 
     if (!p.startsWith("/api/")) return serveStatic(req, res, p);
 
-    // お客様向け
-    if (m === "GET" && p === "/api/menu") return json(res, 200, getMenu(db));
+    // ===== お客様向け =====
+    if (m === "GET" && p === "/api/menu") return json(req, res, 200, getMenu(db, { now, ...opts() }));
 
     if (m === "POST" && p === "/api/orders") {
-      const order = createOrder(db, await readJson(req));
-      log(`[order] #${order.orderNo} ${order.mode === "eatin" ? `table ${order.tableNo}` : "takeout"} ¥${order.total}`);
+      limited(orderIpLimiter.take(clientIp(req)), "短時間に多くの注文があったため、しばらくお待ちください");
+      const body = await readJson(req);
+      if (body?.mode === "eatin" && Number.isInteger(Number(body.tableNo))) {
+        limited(orderTableLimiter.take(`t${Number(body.tableNo)}`), "このテーブルからの注文が短時間に多すぎます。スタッフにお声がけください");
+      }
+      const { order, created } = createOrder(db, body, now, opts());
+      if (!created) return json(req, res, 200, toCustomerView(order)); // 再送：同じ注文を返す
+      logger.info("order created", { no: order.orderNo, mode: order.mode, table: order.tableNo, total: order.total, lines: order.lines.length });
       publishOrder(order, "created");
-      return json(res, 201, toCustomerView(order));
+      return json(req, res, 201, toCustomerView(order));
     }
 
     if ((match = p.match(/^\/api\/orders\/([0-9a-f-]{36})(\/events)?$/))) {
@@ -138,12 +249,45 @@ export function createApp({ db, kitchenKey, log = console.log }) {
         const client = sseOpen(req, res, { kind: "order", publicId: order.publicId });
         return send(client, "status", toCustomerView(order));
       }
-      if (m === "GET") return json(res, 200, toCustomerView(order));
+      if (m === "GET") return json(req, res, 200, toCustomerView(order));
     }
 
-    // キッチン向け
+    if (m === "POST" && p === "/api/calls") {
+      const body = await readJson(req);
+      limited(callLimiter.take(`t${Number(body?.tableNo)}`), "呼び出しが多すぎます。少々お待ちください");
+      const { call, created } = createCall(db, body, now);
+      if (created) {
+        logger.info("staff call", { table: call.tableNo, reason: call.reason });
+        toKitchen("call", call);
+      }
+      return json(req, res, created ? 201 : 200, { id: call.id, reason: call.reason, createdAt: call.createdAt });
+    }
+
+    // ===== スタッフのログイン =====
+    if (m === "POST" && p === "/api/kitchen/login") {
+      const ip = clientIp(req);
+      limited(loginLimiter.take(ip), "ログインの試行回数が多すぎます。10分ほど待ってから再度お試しください");
+      const body = await readJson(req);
+      if (!safeEqual(body?.key ?? "", kitchenKey)) {
+        logger.warn("staff login failed", { ip });
+        throw new HttpError(401, "キーが正しくありません");
+      }
+      loginLimiter.reset(ip);
+      const ttl = sessionHours * 3600;
+      const token = createSession(db, ttl * 1000, now);
+      logger.info("staff login", { ip });
+      return json(req, res, 200, { ok: true, expiresInSec: ttl }, { "Set-Cookie": sessionCookie(token, ttl) });
+    }
+    if (m === "POST" && p === "/api/kitchen/logout") {
+      deleteSession(db, parseCookies(req.headers.cookie)[SESSION_COOKIE]);
+      return json(req, res, 200, { ok: true }, { "Set-Cookie": sessionCookie("", 0) });
+    }
+
+    // ===== キッチン・レジ向け（要ログイン） =====
     if (p.startsWith("/api/kitchen/")) {
-      requireKitchen(req, url);
+      requireKitchen(req);
+
+      if (m === "GET" && p === "/api/kitchen/me") return json(req, res, 200, { ok: true });
 
       if (m === "GET" && p === "/api/kitchen/events") return sseOpen(req, res, { kind: "kitchen" });
 
@@ -151,44 +295,103 @@ export function createApp({ db, kitchenKey, log = console.log }) {
         const scope = url.searchParams.get("scope") === "all" ? "all" : "active";
         const date = url.searchParams.get("date") || undefined;
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "日付が不正です");
-        return json(res, 200, listOrders(db, { scope, date }));
+        return json(req, res, 200, listOrders(db, { scope, date: date ?? businessDate(now) }));
       }
 
       if (m === "PATCH" && (match = p.match(/^\/api\/kitchen\/orders\/(\d+)$/))) {
         const body = await readJson(req);
-        const order = updateStatus(db, Number(match[1]), body.status);
-        log(`[status] #${order.orderNo} -> ${order.status}`);
+        const order = updateStatus(db, Number(match[1]), body.status, now);
+        logger.info("order status", { no: order.orderNo, status: order.status });
         publishOrder(order, "updated");
-        return json(res, 200, order);
+        return json(req, res, 200, order);
       }
 
       if (m === "PATCH" && (match = p.match(/^\/api\/kitchen\/items\/([\w-]+)$/))) {
         const body = await readJson(req);
         if (typeof body.soldOut !== "boolean") throw new HttpError(400, "soldOut は true/false で指定してください");
         const change = setSoldOut(db, match[1], body.soldOut);
-        publishMenu(change);
-        return json(res, 200, change);
+        logger.info("sold out", change);
+        toKitchen("item", change);
+        return json(req, res, 200, change);
       }
 
-      if (m === "GET" && p === "/api/kitchen/summary") return json(res, 200, summary(db));
+      if (m === "GET" && p === "/api/kitchen/summary") return json(req, res, 200, summary(db, businessDate(now)));
+
+      if (m === "GET" && p === "/api/kitchen/menu") return json(req, res, 200, getMenu(db, { all: true, now, ...opts() }));
+
+      if (m === "PATCH" && p === "/api/kitchen/settings") {
+        const body = await readJson(req);
+        const season = setSeasonMode(db, body.seasonMode);
+        logger.info("season", { mode: season.mode, season: season.id });
+        toKitchen("season", season);
+        return json(req, res, 200, { season });
+      }
+
+      if (m === "GET" && p === "/api/kitchen/ordering") return json(req, res, 200, getOrdering(db, now, opts()));
+      if (m === "PATCH" && p === "/api/kitchen/ordering") {
+        const body = await readJson(req);
+        const ordering = setOrdering(db, body, now, opts());
+        logger.info("ordering", { paused: ordering.paused });
+        toKitchen("ordering", ordering);
+        return json(req, res, 200, ordering);
+      }
+
+      if (m === "GET" && p === "/api/kitchen/bills") return json(req, res, 200, listBills(db, businessDate(now)));
+
+      if (m === "GET" && p === "/api/kitchen/calls") return json(req, res, 200, listOpenCalls(db, now));
+      if (m === "POST" && (match = p.match(/^\/api\/kitchen\/calls\/(\d+)\/handle$/))) {
+        const call = handleCall(db, Number(match[1]), now);
+        toKitchen("callHandled", call);
+        return json(req, res, 200, call);
+      }
+      if (m === "POST" && p === "/api/kitchen/bills/settle") {
+        const body = await readJson(req);
+        const settled = body.settled !== false;
+        const orders = settleOrders(db, body.orderIds, settled, now);
+        logger.info(settled ? "bill settled" : "bill reopened", { orders: orders.map((o) => o.orderNo), total: orders.reduce((s, o) => s + o.total, 0) });
+        for (const o of orders) publishOrder(o, "updated");
+        toKitchen("bills", { changed: true });
+        return json(req, res, 200, { orders });
+      }
     }
 
     throw new HttpError(404, "Not Found");
   }
 
   const server = http.createServer(async (req, res) => {
+    const started = process.hrtime.bigint();
+    for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+    let url;
     try {
-      await route(req, res);
+      url = new URL(req.url, "http://localhost");
+    } catch {
+      url = null;
+    }
+    res.on("finish", () => {
+      if (!url || url.pathname === "/healthz" || res.getHeader("Content-Type")?.toString().startsWith("text/event-stream")) return;
+      if (!url.pathname.startsWith("/api/") && res.statusCode < 400) return; // 静的ファイルの成功は記録しない
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      logger.info("http", { method: req.method, path: url.pathname, status: res.statusCode, ms: Math.round(ms * 10) / 10 });
+    });
+    try {
+      if (!url) throw new HttpError(400, "URLが不正です");
+      await route(req, res, url);
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 500;
-      if (status === 500) console.error(err);
+      if (status === 500) logger.error("unhandled error", { error: err.stack || String(err), path: url?.pathname });
       if (res.headersSent) return res.end();
-      json(res, status, { error: status === 500 ? "サーバーエラーが発生しました" : err.message });
+      const body = { error: status === 500 ? "サーバーエラーが発生しました" : err.message };
+      if (err.code) body.code = err.code;
+      if (err.details) body.details = err.details;
+      json(req, res, status, body, err.headers || {});
     }
   });
-  server.on("close", () => {
+  /** 停止時に、開きっぱなしのリアルタイム接続を閉じる（閉じないと server.close が終わらない） */
+  server.closeStreams = () => {
     clearInterval(heartbeat);
     for (const c of clients) c.res.end();
-  });
+    clients.clear();
+  };
+  server.on("close", server.closeStreams);
   return server;
 }

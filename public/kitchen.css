@@ -110,6 +110,50 @@ button { cursor: pointer; border: 0; background: none; }
 .switch input:checked + span::after { transform: translateX(20px); }
 .switch input:focus-visible + span { outline: 2px solid var(--yellow); }
 
+/* Season */
+.season-box { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.season-box h3 { margin: 0 0 2px; font-size: 15px; }
+.season-box .hint { margin: 0; }
+.season-switch { display: flex; gap: 4px; background: var(--bg); padding: 4px; border-radius: 12px; flex-wrap: wrap; }
+.season-switch button { padding: 8px 12px; border-radius: 9px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.season-switch button.active { background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.s-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 6px; background: var(--bg); margin-left: 4px; }
+.item-row.out { opacity: .45; }
+.item-row.out .nm small::after { content: "・期間外（お客様に非表示）"; }
+
+/* Ordering switch */
+.ordering-btn { border-color: #2f6f47; background: #1f3b2b; color: #b9f0cf; }
+.ordering-btn.paused { border-color: var(--yellow); background: #4a3a1f; color: #ffe3a8; }
+.paused-banner { padding: 8px 16px; background: #4a3a1f; color: #ffe3a8; font-weight: 700; font-size: 14px; }
+.k-count.soft { background: var(--card); color: var(--text); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Staff calls */
+.calls-bar { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 16px; background: #3a1f1d; border-bottom: 1px solid var(--line); }
+.call-chip { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 999px; background: var(--red); color: #fff; animation: pop .3s; }
+.call-chip.late { animation: flash 1.2s infinite; }
+.call-what { font-size: 15px; }
+.call-ago { font-size: 12px; opacity: .85; }
+.call-chip .kbtn { background: #fff; color: #1e1b1a; border-color: #fff; }
+.elapsed small { margin-left: 4px; opacity: .8; }
+
+/* Bills */
+.bills { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.bill { background: var(--panel); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.bill-head h3 { margin: 0; font-size: 18px; }
+.bill-meta { color: var(--muted); font-size: 12px; }
+.bill-warn { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: #4a3a1f; color: #ffe3a8; }
+.bill-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.bill-lines li { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.bill-lines small { display: block; color: var(--muted); font-size: 11.5px; }
+.bl-qty { color: var(--muted); }
+.bl-sum { font-variant-numeric: tabular-nums; min-width: 70px; text-align: right; }
+.bill-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bill-total small { display: block; color: var(--muted); font-size: 11.5px; }
+.bill-total strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.settle { padding: 12px 18px; font-size: 15px; }
+:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+
 /* History */
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .stat { background: var(--panel); border-radius: 12px; padding: 12px 14px; }
@@ -139,6 +183,7 @@ button { cursor: pointer; border: 0; background: none; }
   .k-tabs { order: 3; width: 100%; overflow-x: auto; }
   .k-tab { flex: 1; }
   .k-right .clock { display: none; }
+  .k-right { flex-wrap: wrap; justify-content: flex-end; }
   .k-main { padding: 10px 12px; }
   .board { grid-template-columns: repeat(3, 86%); overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -12px; padding: 0 12px; }
   .col { scroll-snap-align: start; }

@@ -1,0 +1,137 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { openDb } from "../server/db.js";
+import { createApp } from "../server/app.js";
+import { ITEMS } from "../server/seed.js";
+import { estimateMinutes } from "../server/service.js";
+import { promptFor } from "../scripts/generate-photos.js";
+
+const KEY = "test-key-123456";
+const staff = { "X-Kitchen-Key": KEY };
+const noon = () => { const d = new Date(); d.setHours(12, 0, 0, 0); return d; };
+
+async function start(options = {}) {
+  const db = openDb(":memory:");
+  const server = createApp({ db, kitchenKey: KEY, clock: noon, hoursEnforced: true, ...options });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const req = async (p, { method = "GET", body, headers = {} } = {}) => {
+    const res = await fetch(base + p, {
+      method,
+      headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
+  };
+  return { db, base, req, close: () => new Promise((r) => { server.closeStreams(); server.closeAllConnections?.(); server.close(r); }) };
+}
+const order = (over = {}) => ({ mode: "eatin", tableNo: 3, lines: [{ itemId: "p1", qty: 1, options: { pizzaSize: [0] } }], ...over });
+
+// ---------------- 料理画像 ----------------
+test("全商品にイラスト画像があり、メニューに画像のURLが入る", async (t) => {
+  const s = await start(); t.after(s.close);
+  const m = (await s.req("/api/menu?")).body;
+  for (const id of ITEMS.map((i) => i.id)) {
+    assert.ok(fs.existsSync(new URL(`../public/images/dishes/${id}.svg`, import.meta.url)), `${id}.svg がない`);
+  }
+  const p1 = m.items.find((i) => i.id === "p1");
+  assert.match(p1.image, /^\/images\/(dishes\/p1\.svg|photos\/p1\.webp)$/);
+  const img = await fetch(s.base + "/images/dishes/p1.svg");
+  assert.equal(img.status, 200);
+  assert.match(img.headers.get("content-type"), /image\/svg\+xml/);
+});
+
+test("写真があれば、イラストより写真を優先する", async (t) => {
+  const s = await start(); t.after(s.close);
+  const dir = new URL("../public/images/photos/", import.meta.url);
+  const file = new URL("zz-test.webp", dir);
+  fs.mkdirSync(dir, { recursive: true });
+  // 実在しないIDで確認するため、商品を1つ追加して写真を置く
+  s.db.prepare(`INSERT INTO items (id, category_id, name, price, sort) VALUES ('zz-test', 'drink', 'テスト', 100, 999)`).run();
+  fs.writeFileSync(file, "RIFF");
+  t.after(() => fs.rmSync(file, { force: true }));
+  const item = (await s.req("/api/menu")).body.items.find((i) => i.id === "zz-test");
+  assert.equal(item.image, "/images/photos/zz-test.webp");
+  assert.equal(item.imageKind, "photo");
+});
+
+test("写真生成のプロンプトは英語の料理名から作り、文字やロゴを入れないよう指示する", () => {
+  const p = promptFor(ITEMS.find((i) => i.id === "p1"));
+  assert.match(p, /Margherita/);
+  assert.match(p, /No text, no logos/);
+  assert.match(promptFor(ITEMS.find((i) => i.id === "w3")), /glass/);
+});
+
+// ---------------- 英語対応 ----------------
+test("メニューに英語の表記が含まれる", async (t) => {
+  const s = await start(); t.after(s.close);
+  const m = (await s.req("/api/menu")).body;
+  assert.ok(m.items.every((i) => i.en?.name && i.en?.desc), "全商品に英語名と説明");
+  assert.ok(m.categories.every((c) => c.en));
+  assert.deepEqual(m.optionGroups.pizzaSize.en.choices, ["Regular (24cm)", "Large (30cm)"]);
+  assert.equal(m.i18n.en.allergens["小麦"], "Wheat");
+  assert.ok(m.shop.season.en.title);
+  assert.ok(m.callReasons.every((r) => r.en));
+});
+
+test("エラーには、画面で翻訳するためのコードが付く", async (t) => {
+  const s = await start(); t.after(s.close);
+  let r = await s.req("/api/orders", { method: "POST", body: order({ lines: [{ itemId: "d4", qty: 1 }] }) });
+  assert.equal(r.body.code, "sold_out");
+  assert.equal(r.body.details.itemId, "d4");
+  r = await s.req("/api/orders", { method: "POST", body: order({ tableNo: 0 }) });
+  assert.equal(r.body.code, "table_required");
+  await s.req("/api/kitchen/ordering", { method: "PATCH", body: { paused: true }, headers: staff });
+  r = await s.req("/api/orders", { method: "POST", body: order() });
+  assert.equal(r.body.code, "ordering_closed");
+  assert.equal(r.body.details.reason, "paused");
+});
+
+// ---------------- できあがり時間の目安 ----------------
+test("できあがり時間の目安は、時間のかかる料理と混雑から計算する", async (t) => {
+  assert.equal(estimateMinutes(["drink"], 0), 5);
+  assert.equal(estimateMinutes(["drink", "secondo"], 0), 20, "メインは18分 → 5分単位で切り上げ");
+  assert.equal(estimateMinutes(["pizza"], 9), 25);
+
+  const s = await start(); t.after(s.close);
+  const first = (await s.req("/api/orders", { method: "POST", body: order() })).body;
+  assert.equal(first.estimatedMinutes, 15, "ピッツァ12分 → 15分");
+  for (let i = 0; i < 8; i++) await s.req("/api/orders", { method: "POST", body: order({ tableNo: 4 + (i % 4) }) });
+  const busy = (await s.req("/api/orders", { method: "POST", body: order() })).body;
+  assert.ok(busy.estimatedMinutes > first.estimatedMinutes, "混んでいると長くなる");
+  assert.ok((await s.req("/api/menu")).body.shop.queueMinutes > 0);
+});
+
+// ---------------- スタッフ呼び出し ----------------
+test("お客様がスタッフを呼び、キッチンで対応済みにできる", async (t) => {
+  const s = await start(); t.after(s.close);
+  const r = await s.req("/api/calls", { method: "POST", body: { tableNo: 5, reason: "water" } });
+  assert.equal(r.status, 201);
+  // 同じ用件の連打は1件にまとめる
+  const again = await s.req("/api/calls", { method: "POST", body: { tableNo: 5, reason: "water" } });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.id, r.body.id);
+
+  assert.equal((await s.req("/api/kitchen/calls")).status, 401, "一覧はスタッフのみ");
+  const open = (await s.req("/api/kitchen/calls", { headers: staff })).body;
+  assert.equal(open.length, 1);
+  assert.equal(open[0].tableNo, 5);
+  assert.equal(open[0].reasonName, "お水");
+
+  const handled = await s.req(`/api/kitchen/calls/${r.body.id}/handle`, { method: "POST", headers: staff });
+  assert.ok(handled.body.handledAt);
+  assert.equal((await s.req("/api/kitchen/calls", { headers: staff })).body.length, 0);
+});
+
+test("スタッフ呼び出しの不正な指定と出しすぎを防ぐ", async (t) => {
+  const s = await start(); t.after(s.close);
+  assert.equal((await s.req("/api/calls", { method: "POST", body: { tableNo: 99, reason: "water" } })).status, 400);
+  assert.equal((await s.req("/api/calls", { method: "POST", body: { tableNo: 1, reason: "dance" } })).status, 400);
+  for (const reason of ["water", "cutlery", "order"]) {
+    assert.equal((await s.req("/api/calls", { method: "POST", body: { tableNo: 2, reason } })).status, 201);
+  }
+  const r = await s.req("/api/calls", { method: "POST", body: { tableNo: 2, reason: "bill" } });
+  assert.equal(r.status, 429, "未対応が3件あれば、それ以上は受け付けない");
+  assert.equal(r.body.code, "call_pending");
+});

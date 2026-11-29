@@ -1,0 +1,18 @@
+# 起動: KITCHEN_KEY=長いランダムな文字列 docker compose up -d
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      KITCHEN_KEY: ${KITCHEN_KEY:?KITCHEN_KEY を設定してください}
+      # HTTPS のリバースプロキシ（nginx・Caddy 等）の後ろで動かす場合
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      # HTTPS を使わずに店内LANだけで動かす場合は false にしてください（Cookie が送られなくなるため）
+      SECURE_COOKIES: ${SECURE_COOKIES:-true}
+    volumes:
+      - order-data:/data
+
+volumes:
+  order-data:

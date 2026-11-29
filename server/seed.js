@@ -3,10 +3,34 @@ export const SHOP = {
   name: "Trattoria Sole",
   subtitle: "トラットリア・ソーレ 恵比寿店",
   hours: "11:30–22:00",
+  openTime: "11:30",      // 注文受付の開始
+  lastOrder: "21:30",     // ラストオーダー（これ以降は注文を受け付けません）
+  closeTime: "22:00",     // 閉店（テイクアウトの受け取り時間の上限）
   closeHour: 22,
+  // できあがり時間の目安（分）：注文に含まれる料理のうち最も時間がかかるもの + 混雑分
+  prepMinutes: { antipasto: 6, pizza: 12, pasta: 12, secondo: 18, dolce: 6, drink: 3 },
+  minutesPerQueuedOrder: 1.5, // 調理待ちの注文1件あたりの追加時間
+  maxQueueMinutes: 30,
   taxRate: 10,
   tables: 16,
 };
+
+// 季節の定義（月は 1〜12）。季節は日付から自動判定し、キッチン画面から手動で切り替えることもできます
+export const SEASONS = [
+  { id: "spring", name: "春", emoji: "🌸", months: [3, 4, 5], title: "春の彩りフェア", subtitle: "旬の春野菜と苺を使った3〜5月限定メニュー", color: "#d9668a" },
+  { id: "summer", name: "夏", emoji: "☀️", months: [6, 7, 8], title: "夏のさっぱりフェア", subtitle: "冷製パスタとフルーツの6〜8月限定メニュー", color: "#1f8fc4" },
+  { id: "autumn", name: "秋", emoji: "🍁", months: [9, 10, 11], title: "秋の味覚フェア", subtitle: "きのこ・栗・新酒の9〜11月限定メニュー", color: "#c2602a" },
+  { id: "winter", name: "冬", emoji: "❄️", months: [12, 1, 2], title: "冬のあったかフェア", subtitle: "煮込みと牡蠣、ホットワインの12〜2月限定メニュー", color: "#4767a3" },
+];
+
+// お客様の「スタッフを呼ぶ」の用件
+export const CALL_REASONS = [
+  { id: "water", name: "お水", en: "Water", emoji: "💧" },
+  { id: "cutlery", name: "取り皿・カトラリー", en: "Plates & cutlery", emoji: "🍴" },
+  { id: "order", name: "注文の相談", en: "Help with ordering", emoji: "💬" },
+  { id: "bill", name: "お会計", en: "The bill", emoji: "🧾" },
+  { id: "other", name: "その他", en: "Something else", emoji: "🙋" },
+];
 
 export const CATEGORIES = [
   { id: "antipasto", name: "アンティパスト" },
@@ -28,10 +52,10 @@ export const OPTION_GROUPS = {
   pizzaTopping: {
     name: "追加トッピング", required: false, type: "multi",
     choices: [
-      { name: "モッツァレラ増量", price: 300 },
+      { name: "モッツァレラ増量", price: 300, allergens: ["乳"] },
       { name: "生ハム", price: 400 },
       { name: "ルッコラ", price: 200 },
-      { name: "半熟卵", price: 150 },
+      { name: "半熟卵", price: 150, allergens: ["卵"] },
       { name: "辛味オイル", price: 0 },
     ],
   },
@@ -45,7 +69,7 @@ export const OPTION_GROUPS = {
   pastaTopping: {
     name: "トッピング", required: false, type: "multi",
     choices: [
-      { name: "パルミジャーノ追加", price: 200 },
+      { name: "パルミジャーノ追加", price: 200, allergens: ["乳"] },
       { name: "ブラックペッパー増し", price: 0 },
       { name: "唐辛子", price: 0 },
     ],
@@ -83,7 +107,7 @@ export const OPTION_GROUPS = {
   },
 };
 
-export const ITEMS = [
+const ITEM_LIST = [
   // アンティパスト
   { id: "a1", cat: "antipasto", name: "カプレーゼ", price: 980, emoji: "🍅", color: "#fde3dc",
     desc: "フレッシュモッツァレラと完熟トマト、バジル、EXVオリーブオイル。", kcal: 280, tags: ["定番"], options: [] },
@@ -157,4 +181,77 @@ export const ITEMS = [
     desc: "食後の一杯に。", kcal: 5, tags: [], options: [] },
   { id: "w8", cat: "drink", name: "カフェラテ", price: 550, emoji: "🥛", color: "#f3ebe1",
     desc: "エスプレッソとスチームミルク。", kcal: 150, tags: [], options: ["coffeeTemp"] },
+
+  // ---------------- 季節限定メニュー（seasons に提供する季節を指定。指定なしは通年） ----------------
+  // 春
+  { id: "sp1", cat: "antipasto", seasons: ["spring"], name: "春野菜のバーニャカウダ", price: 1280, emoji: "🥕", color: "#fde3ec",
+    desc: "菜の花・スナップえんどう・新玉ねぎを温かいアンチョビソースで。", kcal: 290, tags: [], options: [] },
+  { id: "sp2", cat: "pizza", seasons: ["spring"], name: "春キャベツとしらすのピッツァ", price: 1580, emoji: "🍕", color: "#eef6dc",
+    desc: "甘い春キャベツと釜揚げしらす、レモンの香り。", kcal: 720, tags: [], options: ["pizzaSize", "pizzaTopping"] },
+  { id: "sp3", cat: "pasta", seasons: ["spring"], name: "桜えびと菜の花のペペロンチーノ", price: 1580, emoji: "🦐", color: "#fde3ec",
+    desc: "駿河湾産桜えびの香ばしさと菜の花のほろ苦さ。", kcal: 690, tags: ["人気"], options: ["pastaSize", "pastaTopping"], recommended: true },
+  { id: "sp4", cat: "dolce", seasons: ["spring"], name: "苺のティラミス", price: 780, emoji: "🍓", color: "#fde3ec",
+    desc: "あまおうとマスカルポーネの春色ティラミス。", kcal: 360, tags: [], options: [] },
+  { id: "sp5", cat: "drink", seasons: ["spring"], name: "ロッシーニ（苺のスパークリング）", price: 980, emoji: "🍾", color: "#fde3ec",
+    desc: "苺のピューレとプロセッコのカクテル。", kcal: 130, tags: [], options: [] },
+
+  // 夏
+  { id: "su1", cat: "antipasto", seasons: ["summer"], name: "桃とブッラータのカプレーゼ", price: 1480, emoji: "🍑", color: "#fde6dc",
+    desc: "完熟白桃ととろけるブッラータ、ミントを添えて。", kcal: 320, tags: ["人気"], options: [] },
+  { id: "su2", cat: "pasta", seasons: ["summer"], name: "フルーツトマトの冷製カッペリーニ", price: 1480, emoji: "🍅", color: "#dcebf6",
+    desc: "高糖度トマトとバジルの冷たい極細パスタ。", kcal: 520, tags: [], options: ["pastaSize"], recommended: true },
+  { id: "su3", cat: "secondo", seasons: ["summer"], name: "夏野菜のカポナータと若鶏のグリル", price: 1880, emoji: "🍆", color: "#ece1f3",
+    desc: "なす・ズッキーニ・パプリカの甘酢煮込みを添えて。", kcal: 640, tags: [], options: [] },
+  { id: "su4", cat: "dolce", seasons: ["summer"], name: "シチリアレモンのグラニータ", price: 580, emoji: "🍧", color: "#fdf6c9",
+    desc: "シャリっと爽やかなシチリア風かき氷。", kcal: 140, tags: [], options: [] },
+  { id: "su5", cat: "drink", seasons: ["summer"], name: "ベリーニ（白桃スパークリング）", price: 980, emoji: "🥂", color: "#fde6dc",
+    desc: "白桃のピューレとプロセッコ。ヴェネツィア生まれの一杯。", kcal: 140, tags: [], options: [] },
+
+  // 秋
+  { id: "au1", cat: "antipasto", seasons: ["autumn"], name: "焼ききのこのマリネ", price: 880, emoji: "🍄", color: "#f1e4d6",
+    desc: "香ばしく焼いた数種のきのこをバルサミコでマリネ。", kcal: 150, tags: ["ヴィーガン"], options: [] },
+  { id: "au2", cat: "pizza", seasons: ["autumn"], name: "ポルチーニときのこのビアンカ", price: 1780, emoji: "🍕", color: "#f1e4d6",
+    desc: "トマトを使わない白いピッツァ。トリュフオイルを添えて。", kcal: 790, tags: [], options: ["pizzaSize", "pizzaTopping"] },
+  { id: "au3", cat: "pasta", seasons: ["autumn"], name: "ポルチーニのタリアテッレ", price: 1780, emoji: "🍝", color: "#f1e4d6",
+    desc: "自家製手打ち麺に濃厚なポルチーニのクリームソース。", kcal: 820, tags: ["人気"], options: ["pastaSize", "pastaTopping"], recommended: true },
+  { id: "au4", cat: "pasta", seasons: ["autumn"], name: "栗とかぼちゃのニョッキ", price: 1480, emoji: "🎃", color: "#fde9c9",
+    desc: "かぼちゃのニョッキに焦がしバターとセージ、栗を散らして。", kcal: 680, tags: [], options: [] },
+  { id: "au5", cat: "secondo", seasons: ["autumn"], name: "鴨胸肉のロースト 赤ワインソース", price: 2780, emoji: "🦆", color: "#f3dfd8",
+    desc: "しっとり焼き上げた鴨に、いちじくと赤ワインのソース。", kcal: 590, tags: [], options: [] },
+  { id: "au6", cat: "dolce", seasons: ["autumn"], name: "モンテビアンコ（マロンのデザート）", price: 780, emoji: "🌰", color: "#efe3d6",
+    desc: "イタリア版モンブラン。栗のクリームとメレンゲ。", kcal: 420, tags: [], options: [] },
+  { id: "au7", cat: "drink", seasons: ["autumn"], name: "ノヴェッロ（イタリア新酒）", price: 780, emoji: "🍷", color: "#f3dbe0",
+    desc: "その年に収穫したぶどうで造るフレッシュな赤ワイン。", kcal: 90, tags: [], options: ["wineSize"] },
+
+  // 冬
+  { id: "wi1", cat: "antipasto", seasons: ["winter"], name: "具だくさんミネストローネ", price: 780, emoji: "🥣", color: "#fbe0d8",
+    desc: "冬野菜と豆をじっくり煮込んだ温かいスープ。", kcal: 230, tags: ["ヴィーガン"], options: [] },
+  { id: "wi2", cat: "pizza", seasons: ["winter"], name: "牡蠣とほうれん草のピッツァ", price: 1880, emoji: "🦪", color: "#e1eef5",
+    desc: "広島産牡蠣とほうれん草、ガーリックバター。", kcal: 760, tags: [], options: ["pizzaSize", "pizzaTopping"] },
+  { id: "wi3", cat: "pasta", seasons: ["winter"], name: "白トリュフ香るカルボナーラ", price: 2280, emoji: "🥚", color: "#fdf4d2",
+    desc: "定番カルボナーラに白トリュフの香りをまとわせた冬の贅沢。", kcal: 880, tags: [], options: ["pastaSize", "pastaTopping"] },
+  { id: "wi4", cat: "secondo", seasons: ["winter"], name: "牛ほほ肉の赤ワイン煮込み", price: 2680, emoji: "🍖", color: "#f3dfd8",
+    desc: "バローロでとろとろに煮込んだブラザート。ポレンタ添え。", kcal: 710, tags: ["人気"], options: [], recommended: true },
+  { id: "wi5", cat: "dolce", seasons: ["winter"], name: "パネットーネ", price: 680, emoji: "🍞", color: "#fcecd2",
+    desc: "ミラノ伝統の発酵菓子。ドライフルーツたっぷり。", kcal: 380, tags: [], options: [] },
+  { id: "wi6", cat: "drink", seasons: ["winter"], name: "ヴィン・ブリュレ（ホットワイン）", price: 880, emoji: "🍷", color: "#f3dbe0",
+    desc: "スパイスとオレンジで温めた赤ワイン。", kcal: 160, tags: [], options: [] },
 ];
+
+// アレルギー表示（食品表示法の特定原材料8品目）。
+// ※ サンプルデータです。実際の店舗では必ずレシピと仕入れ先の情報で確認・修正してください。
+export const ALLERGENS = ["卵", "乳", "小麦", "えび", "かに", "くるみ", "そば", "落花生"];
+const ITEM_ALLERGENS = {
+  a1: ["乳"], a2: [], a3: ["小麦"], a4: ["卵", "乳", "小麦"], a5: ["卵", "小麦", "えび"],
+  p1: ["乳", "小麦"], p2: ["乳", "小麦"], p3: ["乳", "小麦"], p4: ["卵", "乳", "小麦"], p5: ["小麦"],
+  s1: ["卵", "乳", "小麦"], s2: ["乳", "小麦"], s3: ["小麦", "えび"], s4: ["乳", "小麦"], s5: ["小麦"],
+  m1: [], m2: [], m3: [],
+  d1: ["卵", "乳", "小麦"], d2: ["乳"], d3: ["卵", "乳"], d4: ["卵", "乳", "小麦"],
+  w1: [], w2: [], w3: [], w4: [], w5: [], w6: [], w7: [], w8: ["乳"],
+  sp1: ["乳"], sp2: ["乳", "小麦"], sp3: ["小麦", "えび"], sp4: ["卵", "乳", "小麦"], sp5: [],
+  su1: ["乳"], su2: ["小麦"], su3: [], su4: [], su5: [],
+  au1: [], au2: ["乳", "小麦"], au3: ["卵", "乳", "小麦"], au4: ["乳", "小麦"], au5: [], au6: ["卵", "乳"], au7: [],
+  wi1: [], wi2: ["乳", "小麦"], wi3: ["卵", "乳", "小麦"], wi4: ["乳"], wi5: ["卵", "乳", "小麦"], wi6: [],
+};
+
+export const ITEMS = ITEM_LIST.map((it) => ({ ...it, allergens: ITEM_ALLERGENS[it.id] ?? [] }));

@@ -5,14 +5,17 @@ import { createApp } from "../server/app.js";
 
 const KEY = "test-key";
 let server, base, db;
+const NOON = new Date();
+NOON.setHours(12, 0, 0, 0);
 
 before(async () => {
   db = openDb(":memory:");
-  server = createApp({ db, kitchenKey: KEY, log: () => {} });
+  // 時刻を「今日の12:00」に固定し、営業時間内として動かす（実行時刻によって結果が変わらないように）
+  server = createApp({ db, kitchenKey: KEY, clock: () => NOON, hoursEnforced: true, limits: { ordersPerIp: 10_000, ordersPerTable: 10_000 } });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
-after(() => new Promise((r) => { server.closeAllConnections?.(); server.close(r); }));
+after(() => new Promise((r) => { server.closeStreams(); server.closeAllConnections?.(); server.close(r); }));
 
 const req = async (path, { method = "GET", body, key } = {}) => {
   const res = await fetch(base + path, {
@@ -26,7 +29,6 @@ const req = async (path, { method = "GET", body, key } = {}) => {
 const validOrder = (over = {}) => ({
   mode: "eatin",
   tableNo: 3,
-  payment: "レジでお支払い",
   customerName: "テスト",
   lines: [
     // マルゲリータ ラージ(+600) + 生ハム(+400) ×2 = (1380+1000)×2 = 4760
@@ -56,6 +58,7 @@ test("注文を作成すると価格がサーバー側で計算される", async
   assert.equal(body.id, undefined, "内部IDはお客様に返さない");
   assert.match(body.publicId, /^[0-9a-f-]{36}$/);
   assert.equal(body.lines[0].optionLabel, "ラージ（30cm） / 生ハム");
+  assert.equal(body.payment, "レジでお支払い", "決済機能はなく、お会計は常にレジ");
 
   const again = await req(`/api/orders/${body.publicId}`);
   assert.equal(again.status, 200);
@@ -71,7 +74,6 @@ test("不正な注文は拒否される", async () => {
   const cases = [
     [validOrder({ tableNo: 0 }), 400, /テーブル番号/],
     [validOrder({ mode: "delivery" }), 400, /受け取り方法/],
-    [validOrder({ payment: "現金書留" }), 400, /お支払い/],
     [validOrder({ lines: [] }), 400, /カート/],
     [validOrder({ lines: [{ itemId: "nope", qty: 1 }] }), 400, /存在しない/],
     [validOrder({ lines: [{ itemId: "p1", qty: 0 }] }), 400, /数量/],
@@ -87,6 +89,12 @@ test("不正な注文は拒否される", async () => {
     assert.equal(res.status, status, JSON.stringify(body.lines ?? body));
     assert.match(res.body.error, msg);
   }
+});
+
+test("支払い方法を送ってきても無視し、レジでのお会計として受け付ける", async () => {
+  const { status, body } = await req("/api/orders", { method: "POST", body: validOrder({ payment: "クレジットカード" }) });
+  assert.equal(status, 201);
+  assert.equal(body.payment, "レジでお支払い");
 });
 
 test("テイクアウト注文ができる", async () => {
@@ -172,4 +180,144 @@ test("静的ファイルを配信し、ディレクトリ外は読めない", as
   assert.equal(kitchen.status, 200);
   const trav = await fetch(base + "/%2e%2e/server/index.js");
   assert.equal(trav.status, 404);
+});
+
+// ---------------- 季節メニュー ----------------
+import { seasonForDate } from "../server/service.js";
+
+test("日付から季節を判定する（3-5春 / 6-8夏 / 9-11秋 / 12-2冬）", () => {
+  const at = (m) => seasonForDate(new Date(2026, m - 1, 15));
+  assert.deepEqual([1, 2, 3, 5, 6, 8, 9, 11, 12].map(at),
+    ["winter", "winter", "spring", "spring", "summer", "summer", "autumn", "autumn", "winter"]);
+});
+
+test("季節を切り替えると、お客様のメニューと注文可能な商品が変わる", async () => {
+  try {
+    let r = await req("/api/kitchen/settings", { method: "PATCH", key: KEY, body: { seasonMode: "winter" } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.season.id, "winter");
+
+    const menu = (await req("/api/menu")).body;
+    const ids = menu.items.map((i) => i.id);
+    assert.equal(menu.shop.season.id, "winter");
+    assert.ok(ids.includes("wi4"), "冬メニューが出る");
+    assert.ok(ids.includes("p1"), "通年メニューも出る");
+    assert.ok(!ids.includes("au3") && !ids.includes("sp3") && !ids.includes("su2"), "他の季節は出ない");
+
+    // 他の季節の商品は注文できない
+    r = await req("/api/orders", { method: "POST", body: validOrder({ lines: [{ itemId: "au3", qty: 1, options: { pastaSize: [0] } }] }) });
+    assert.equal(r.status, 409);
+    assert.match(r.body.error, /提供していません/);
+    r = await req("/api/orders", { method: "POST", body: validOrder({ lines: [{ itemId: "wi4", qty: 1 }] }) });
+    assert.equal(r.status, 201);
+
+    // キッチン用メニューには全季節の商品が含まれる
+    const all = (await req("/api/kitchen/menu", { key: KEY })).body;
+    assert.ok(all.items.some((i) => i.id === "au3"));
+    assert.equal(all.seasons.length, 4);
+
+    r = await req("/api/kitchen/settings", { method: "PATCH", key: KEY, body: { seasonMode: "rainy" } });
+    assert.equal(r.status, 400);
+    assert.equal((await req("/api/kitchen/settings", { method: "PATCH", body: { seasonMode: "summer" } })).status, 401);
+  } finally {
+    await req("/api/kitchen/settings", { method: "PATCH", key: KEY, body: { seasonMode: "auto" } });
+  }
+  const menu = (await req("/api/menu")).body;
+  assert.equal(menu.shop.season.mode, "auto");
+  assert.equal(menu.shop.season.id, seasonForDate());
+});
+
+test("旧バージョンのDBは、注文データを残したまま季節メニューに移行される", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "order-mig-"));
+  const file = path.join(dir, "orders.db");
+  try {
+    // v1相当のDBを作る：seasons列なし・季節商品なし・注文あり・価格を独自に変更済み
+    let old = openDb(file);
+    old.exec("DELETE FROM items WHERE seasons != '[]'");
+    old.exec("ALTER TABLE items DROP COLUMN seasons");
+    old.exec("ALTER TABLE items DROP COLUMN allergens");
+    old.exec("DROP INDEX idx_orders_request");
+    old.exec("ALTER TABLE orders DROP COLUMN request_id");
+    old.exec("ALTER TABLE orders DROP COLUMN settled_at");
+    old.exec("ALTER TABLE orders DROP COLUMN estimated_minutes");
+    old.exec("UPDATE items SET price = 1500 WHERE id = 'p1'");
+    old.exec(`INSERT INTO orders (public_id, order_no, business_date, mode, table_no, payment, status, total, tax, created_at, updated_at)
+              VALUES ('x', 1, '2026-01-01', 'eatin', 1, 'レジでお支払い', 'served', 1000, 90, 'now', 'now')`);
+    old.exec("PRAGMA user_version = 0");
+    old.close();
+
+    const db2 = openDb(file);
+    const cols = db2.prepare("PRAGMA table_info(items)").all().map((c) => c.name);
+    assert.ok(cols.includes("seasons"));
+    assert.equal(db2.prepare("SELECT COUNT(*) n FROM items WHERE seasons != '[]'").get().n, 23);
+    assert.equal(db2.prepare("SELECT price FROM items WHERE id = 'p1'").get().price, 1500, "変更済みの価格は上書きしない");
+    assert.equal(db2.prepare("SELECT COUNT(*) n FROM orders").get().n, 1, "注文データは残る");
+    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 4);
+    const orderCols = db2.prepare("PRAGMA table_info(orders)").all().map((c) => c.name);
+    assert.ok(orderCols.includes("request_id") && orderCols.includes("settled_at") && orderCols.includes("estimated_minutes"));
+    assert.equal(db2.prepare("SELECT allergens FROM items WHERE id = 's1'").get().allergens, '["卵","乳","小麦"]', "既存商品にもアレルギー情報が入る");
+    const topping = JSON.parse(db2.prepare("SELECT choices FROM option_groups WHERE key = 'pizzaTopping'").get().choices);
+    assert.deepEqual(topping.find((c) => c.name === "半熟卵").allergens, ["卵"]);
+    db2.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------- 二重注文の防止 ----------------
+test("同じ requestId で再送しても注文は1件だけ作られる", async () => {
+  const body = validOrder({ requestId: "retry-test-0001" });
+  const first = await req("/api/orders", { method: "POST", body });
+  const second = await req("/api/orders", { method: "POST", body });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 200, "2回目は既存の注文を返す");
+  assert.equal(second.body.publicId, first.body.publicId);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM orders WHERE request_id = ?").get("retry-test-0001").n, 1);
+});
+
+// ---------------- 負荷（1日200名の利用を想定） ----------------
+// お客様アプリと同じく、requestId を付けて通信エラー時は再送する
+async function placeLikeApp(body, tries = 5) {
+  for (let i = 1; ; i++) {
+    try {
+      const r = await req("/api/orders", { method: "POST", body });
+      if (r.status < 500) return r;
+    } catch (e) {
+      if (i >= tries) throw e;
+    }
+    await new Promise((r) => setTimeout(r, 100 * i));
+  }
+}
+
+test("200名が同時に注文しても、二重注文・欠番なく全件受け付けられる", async () => {
+  const N = 200;
+  const before = db.prepare("SELECT COUNT(*) n FROM orders").get().n;
+  const start = performance.now();
+  const results = await Promise.all(Array.from({ length: N }, (_, i) =>
+    placeLikeApp(validOrder({ tableNo: (i % 16) + 1, requestId: `load-${i}-${Date.now()}` }))));
+  const ms = performance.now() - start;
+
+  assert.ok(results.every((r) => r.status === 201 || r.status === 200), "全件成功");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM orders").get().n - before, N, "ちょうど200件（二重注文なし）");
+  const nos = results.map((r) => r.body.orderNo).sort((a, b) => a - b);
+  assert.equal(new Set(nos).size, N, "注文番号の重複なし");
+  assert.equal(nos.at(-1) - nos[0], N - 1, "注文番号に欠番なし");
+  console.log(`    200件の同時注文: ${Math.round(ms)}ms（平均 ${(ms / N).toFixed(1)}ms/件）`);
+});
+
+test("ランチのピーク（50名が同時に注文）を想定した応答時間", async () => {
+  const N = 50;
+  const times = await Promise.all(Array.from({ length: N }, async (_, i) => {
+    const t = performance.now();
+    const r = await placeLikeApp(validOrder({ requestId: `peak-${i}-${Date.now()}` }));
+    assert.equal(r.status, 201);
+    return performance.now() - t;
+  }));
+  times.sort((a, b) => a - b);
+  const p95 = times[Math.floor(N * 0.95) - 1];
+  console.log(`    50件同時: 中央値 ${times[N / 2].toFixed(0)}ms / 95% ${p95.toFixed(0)}ms`);
+  assert.ok(p95 < 2000, "95%の注文が2秒以内に完了");
 });
