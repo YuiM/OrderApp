@@ -1,0 +1,16 @@
+{
+  "name": "trattoria-sole-order",
+  "version": "1.0.0",
+  "description": "イタリアンレストラン向けモバイルオーダー（お客様画面＋キッチン画面＋API）",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test test/*.test.js",
+    "reset-db": "node -e \"import('node:fs').then(fs=>{for(const f of ['orders.db','orders.db-wal','orders.db-shm'])fs.rmSync('data/'+f,{force:true});console.log('data/orders.db を削除しました（次回起動時に初期メニューで再作成されます）')})\""
+  }
+}
