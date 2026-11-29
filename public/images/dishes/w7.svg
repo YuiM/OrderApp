@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="エスプレッソ">
+<defs><radialGradient id="g" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<rect width="400" height="300" fill="#efe3d6"/><rect width="400" height="300" fill="url(#g)"/>
+<ellipse cx="200" cy="238" rx="110" ry="30" fill="#ffffff" /><ellipse cx="200" cy="238" rx="110" ry="30" fill="none" stroke="#e5ded3" stroke-width="3"/><path d="M148 130h104c0 70-20 100-52 100s-52-30-52-100z" fill="#ffffff" stroke="#e0d8cc" stroke-width="3"/><path d="M248 150c40 0 40 50-6 50" fill="none" stroke="#ffffff" stroke-width="12"/><ellipse cx="200" cy="132" rx="46" ry="18" fill="#3a2318" /><ellipse cx="200" cy="132" rx="36" ry="12" fill="#c9874a" /><path d="M180 100c-10-14 10-22 0-36M212 96c-10-14 10-22 0-36" fill="none" stroke="#c9bfb2" stroke-width="4" stroke-linecap="round" opacity=".7"/>
+</svg>

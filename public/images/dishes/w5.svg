@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="サンペレグリノ">
+<defs><radialGradient id="g" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<rect width="400" height="300" fill="#e1eef5"/><rect width="400" height="300" fill="url(#g)"/>
+<ellipse cx="200" cy="262" rx="60" ry="10" fill="#000" opacity=".12"/><path d="M184 26h32v50c26 16 30 30 30 56v112c0 8-8 12-46 12s-46-4-46-12v-112c0-26 4-40 30-56z" fill="#5fae6b" opacity=".85"/><rect x="160" y="150" width="80" height="54" rx="6" fill="#ffffff"/><circle cx="200" cy="177" r="16" fill="#e2402f"/><path d="M190 177h20" stroke="#fff" stroke-width="4"/><rect x="182" y="18" width="36" height="14" rx="4" fill="#d6dde2"/>
+</svg>

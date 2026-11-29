@@ -9,56 +9,64 @@
   <meta name="description" content="Trattoria Sole のモバイルオーダー。お席のスマホからご注文いただけます。">
   <link rel="manifest" href="manifest.webmanifest">
   <title>Trattoria Sole | モバイルオーダー</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🍕%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <noscript><p class="noscript">このページを使うには JavaScript を有効にしてください。ご不明な点はスタッフにお声がけください。</p></noscript>
+  <noscript><p class="noscript">このページを使うには JavaScript を有効にしてください。ご不明な点はスタッフにお声がけください。<br>Please enable JavaScript to use this page, or ask our staff for help.</p></noscript>
   <div id="app">
     <!-- ヘッダー -->
     <header class="app-header">
-      <button class="icon-btn" id="backBtn" aria-label="戻る" hidden>
-        <svg viewBox="0 0 24 24" width="24" height="24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <button class="icon-btn" id="backBtn" data-i18n-aria="nav.back" aria-label="戻る" hidden>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="header-title">
         <div class="shop-name" id="headerTitle">Trattoria Sole</div>
         <div class="shop-sub" id="headerSub"></div>
       </div>
-      <button class="icon-btn" id="historyBtn" aria-label="注文履歴">
-        <svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 7v5l3 2M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <button class="call-btn" id="callBtn" data-i18n-aria="nav.call" aria-label="スタッフを呼ぶ" hidden>
+        <span aria-hidden="true">🙋</span><span class="call-label" data-i18n="nav.call">スタッフを呼ぶ</span>
+      </button>
+      <button class="icon-btn" id="historyBtn" data-i18n-aria="nav.history" aria-label="注文履歴">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 7v5l3 2M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3 4v4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
     </header>
 
-    <div class="notice offline" id="offlineNotice" role="status" hidden>📡 オフラインです。電波の良い場所でお試しください</div>
+    <div class="notice offline" id="offlineNotice" role="status" data-i18n="offline" hidden>📡 オフラインです。電波の良い場所でお試しください</div>
 
     <!-- メニュー画面 -->
     <main class="view" id="menuView">
-      <section class="mode-switch" role="tablist" aria-label="受け取り方法">
-        <button class="mode-btn active" data-mode="eatin" role="tab">🍽 店内飲食</button>
-        <button class="mode-btn" data-mode="takeout" role="tab">🛍 テイクアウト</button>
+      <section class="mode-switch" role="tablist" data-i18n-aria="mode.label" aria-label="受け取り方法">
+        <button class="mode-btn active" data-mode="eatin" role="tab" data-i18n="mode.eatin">🍽 店内飲食</button>
+        <button class="mode-btn" data-mode="takeout" role="tab" data-i18n="mode.takeout">🛍 テイクアウト</button>
       </section>
 
       <div class="notice" id="orderingNotice" role="status" hidden></div>
 
       <div class="search-wrap">
-        <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input type="search" id="searchInput" placeholder="メニューを検索" autocomplete="off">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input type="search" id="searchInput" data-i18n-ph="search.ph" placeholder="メニューを検索" autocomplete="off" data-i18n-aria="search.ph" aria-label="メニューを検索">
       </div>
 
-      <button class="allergen-btn" id="allergenBtn" aria-expanded="false" aria-controls="allergenPanel">
-        <span>⚠️ アレルギーで絞り込む</span><span class="allergen-count" id="allergenCount"></span>
-      </button>
+      <div class="tools">
+        <button class="tool" id="allergenBtn" aria-expanded="false" aria-controls="allergenPanel" data-i18n="tools.allergen">⚠️ アレルギー</button>
+        <button class="tool" id="textBtn" aria-pressed="false">Aa 文字を大きく</button>
+        <button class="tool" id="langBtn" lang="en">🌐 English</button>
+      </div>
+      <p class="allergen-count" id="allergenCount" role="status"></p>
       <div class="allergen-panel" id="allergenPanel" hidden>
-        <p class="allergen-help">含まれる食材を選ぶと、その食材を使ったメニューを非表示にします（特定原材料8品目）。</p>
-        <div class="allergen-chips" id="allergenChips" role="group" aria-label="除外するアレルギー食材"></div>
-        <p class="allergen-note">※ 調理場では同じ器具・油を使用しています。重いアレルギーをお持ちの方は、ご注文前に必ずスタッフにご確認ください。</p>
+        <p class="allergen-help" data-i18n="allergen.help">含まれる食材を選ぶと、その食材を使ったメニューを非表示にします（特定原材料8品目）。</p>
+        <div class="allergen-chips" id="allergenChips" role="group" data-i18n-aria="allergen.groupLabel" aria-label="除外するアレルギー食材"></div>
+        <p class="allergen-note" data-i18n="allergen.note">※ 調理場では同じ器具・油を使用しています。重いアレルギーをお持ちの方は、ご注文前に必ずスタッフにご確認ください。</p>
       </div>
 
-      <nav class="category-tabs" id="categoryTabs" aria-label="カテゴリ"></nav>
+      <nav class="category-tabs" id="categoryTabs" data-i18n-aria="cats" aria-label="カテゴリ"></nav>
 
       <div id="menuList" class="menu-list">
-        <div class="loading"><span class="spinner"></span>メニューを読み込み中…</div>
+        <div class="loading"><span class="spinner"></span><span data-i18n="loading">メニューを読み込み中…</span></div>
       </div>
+      <p class="image-note" data-i18n="imageNote">※ 写真・イラストはイメージです。実際の盛り付けとは異なる場合があります。</p>
     </main>
 
     <!-- カート画面 -->
@@ -66,59 +74,66 @@
       <div id="cartList" class="cart-list"></div>
       <div id="cartEmpty" class="empty" hidden>
         <div class="empty-icon">🛒</div>
-        <p>カートは空です</p>
-        <button class="btn btn-outline" data-go="menu">メニューを見る</button>
+        <p data-i18n="cart.empty">カートは空です</p>
+        <button class="btn btn-outline" data-go="menu" data-i18n="cart.browse">メニューを見る</button>
       </div>
 
+      <section class="upsell" id="upsell" hidden>
+        <h2 class="section-title" data-i18n="upsell.title">一緒にいかがですか？</h2>
+        <div class="upsell-list" id="upsellList"></div>
+      </section>
+
       <section class="card form-card" id="orderForm">
-        <h2 class="section-title">ご注文情報</h2>
+        <h2 class="section-title" data-i18n="form.title">ご注文情報</h2>
         <label class="field" id="tableField">
-          <span>テーブル番号</span>
+          <span data-i18n="form.table">テーブル番号</span>
           <select id="tableSelect"></select>
         </label>
         <label class="field" id="timeField" hidden>
-          <span>受け取り時間</span>
+          <span data-i18n="form.pickup">受け取り時間</span>
           <select id="timeSelect"></select>
         </label>
         <label class="field">
-          <span>お名前（任意）</span>
-          <input type="text" id="nameInput" placeholder="例：山田" maxlength="20" autocomplete="nickname">
+          <span data-i18n="form.name">お名前（任意）</span>
+          <input type="text" id="nameInput" data-i18n-ph="form.namePh" placeholder="例：山田" maxlength="20" autocomplete="nickname">
         </label>
         <label class="field">
-          <span>ご要望（任意）</span>
-          <textarea id="noteInput" rows="2" placeholder="例：取り皿を2枚ください" maxlength="100"></textarea>
+          <span data-i18n="form.note">ご要望（任意）</span>
+          <textarea id="noteInput" rows="2" data-i18n-ph="form.notePh" placeholder="例：取り皿を2枚ください" maxlength="100"></textarea>
         </label>
 
-        <p class="pay-note" id="payNote">💴 お会計は、お帰りの際にレジでお願いします。</p>
+        <p class="pay-note" id="payNote"></p>
       </section>
 
       <section class="card summary-card" id="summaryCard">
-        <div class="sum-row"><span>小計</span><span id="subtotal">¥0</span></div>
-        <div class="sum-row"><span>消費税（<span id="taxRate">10</span>%・内税）</span><span id="tax">¥0</span></div>
-        <div class="sum-row total"><span>合計</span><span id="total">¥0</span></div>
+        <div class="sum-row eta"><span data-i18n="sum.eta">できあがり目安</span><span id="etaValue"></span></div>
+        <div class="sum-row"><span data-i18n="sum.subtotal">小計</span><span id="subtotal">¥0</span></div>
+        <div class="sum-row"><span id="taxLabel"></span><span id="tax">¥0</span></div>
+        <div class="sum-row total"><span data-i18n="sum.total">合計</span><span id="total">¥0</span></div>
       </section>
     </main>
 
-    <!-- 注文完了画面 -->
+    <!-- 注文状況画面 -->
     <main class="view" id="doneView" hidden>
       <div class="done">
         <div class="done-check" id="doneIcon">
-          <svg viewBox="0 0 52 52" width="72" height="72"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 27l7 7 15-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 52 52" width="72" height="72" aria-hidden="true"><circle cx="26" cy="26" r="24" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 27l7 7 15-16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
-        <h2 id="doneTitle">ご注文ありがとうございます</h2>
-        <p class="muted" id="doneMessage">お料理の準備ができるまでお待ちください</p>
+        <h2 id="doneTitle" aria-live="polite"></h2>
+        <p class="muted" id="doneMessage"></p>
         <div class="order-no-box">
-          <span>注文番号</span>
+          <span data-i18n="done.no">注文番号</span>
           <strong id="doneOrderNo">000</strong>
         </div>
         <div class="progress" id="doneProgress">
-          <div class="step" data-step="received"><i></i><span>受付</span></div>
-          <div class="step" data-step="cooking"><i></i><span>調理中</span></div>
-          <div class="step" data-step="ready"><i></i><span>準備完了</span></div>
+          <div class="step" data-step="received"><i></i><span data-i18n="step.received">受付</span></div>
+          <div class="step" data-step="cooking"><i></i><span data-i18n="step.cooking">調理中</span></div>
+          <div class="step" data-step="ready"><i></i><span data-i18n="step.ready">準備完了</span></div>
         </div>
+        <p class="eta-line" id="doneEta"></p>
         <p class="live" id="doneLive"></p>
         <div class="card done-detail" id="doneDetail"></div>
-        <button class="btn btn-primary block" data-go="menu">メニューに戻る</button>
+        <button class="btn btn-primary block" data-go="menu" data-i18n="done.back">メニューに戻る</button>
       </div>
     </main>
 
@@ -127,7 +142,7 @@
       <div id="historyList"></div>
       <div id="historyEmpty" class="empty" hidden>
         <div class="empty-icon">🧾</div>
-        <p>注文履歴はまだありません</p>
+        <p data-i18n="hist.empty">注文履歴はまだありません</p>
       </div>
     </main>
 
@@ -135,7 +150,7 @@
     <footer class="bottom-bar" id="bottomBar">
       <button class="btn btn-primary block cart-bar" id="cartBarBtn" disabled>
         <span class="cart-badge" id="cartCount">0</span>
-        <span id="cartBarLabel">カートを見る</span>
+        <span id="cartBarLabel"></span>
         <span class="cart-bar-total" id="cartBarTotal">¥0</span>
       </button>
     </footer>
@@ -145,8 +160,8 @@
   <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
   <section class="sheet" id="itemSheet" role="dialog" aria-modal="true" aria-labelledby="sheetName" hidden>
     <div class="sheet-handle"></div>
-    <button class="icon-btn sheet-close" id="sheetClose" aria-label="閉じる">
-      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    <button class="icon-btn sheet-close" id="sheetClose" data-i18n-aria="sheet.close" aria-label="閉じる">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
     </button>
     <div class="sheet-body">
       <div class="sheet-hero" id="sheetHero"></div>
@@ -158,16 +173,34 @@
     </div>
     <div class="sheet-footer">
       <div class="qty">
-        <button class="qty-btn" id="qtyMinus" aria-label="減らす">−</button>
+        <button class="qty-btn" id="qtyMinus" data-i18n-aria="qty.minus" aria-label="減らす">−</button>
         <span id="qtyValue">1</span>
-        <button class="qty-btn" id="qtyPlus" aria-label="増やす">＋</button>
+        <button class="qty-btn" id="qtyPlus" data-i18n-aria="qty.plus" aria-label="増やす">＋</button>
       </div>
-      <button class="btn btn-primary grow" id="addToCartBtn">カートに追加 <span id="sheetPrice">¥0</span></button>
+      <button class="btn btn-primary grow" id="addToCartBtn"><span data-i18n="sheet.add">カートに追加</span> <span id="sheetPrice">¥0</span></button>
+    </div>
+  </section>
+
+  <!-- スタッフ呼び出しシート -->
+  <section class="sheet call-sheet" id="callSheet" role="dialog" aria-modal="true" aria-labelledby="callTitle" hidden>
+    <div class="sheet-handle"></div>
+    <div class="sheet-body">
+      <h2 class="sheet-name" id="callTitle" data-i18n="call.title">スタッフを呼ぶ</h2>
+      <p class="sheet-desc" data-i18n="call.lead">ご用件を選んでください。スタッフがお席に伺います。</p>
+      <label class="field" id="callTableField">
+        <span data-i18n="call.table">テーブル番号</span>
+        <select id="callTable"></select>
+      </label>
+      <div class="call-reasons" id="callReasons"></div>
+    </div>
+    <div class="sheet-footer">
+      <button class="btn btn-outline grow" id="callClose" data-i18n="call.cancel">閉じる</button>
     </div>
   </section>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

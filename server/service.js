@@ -1,11 +1,23 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { transaction } from "./db.js";
-import { SHOP, SEASONS, ALLERGENS } from "./seed.js";
+import { SHOP, SEASONS, ALLERGENS, CALL_REASONS } from "./seed.js";
+import { EN } from "./content-en.js";
 
+const PUBLIC_DIR = path.resolve(fileURLToPath(new URL("../public", import.meta.url)));
+
+/**
+ * APIのエラー。code はお客様の画面で言語ごとの文言に置き換えるための識別子、
+ * details は文言に差し込む値（商品IDなど）。
+ */
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code, details) {
     super(message);
     this.status = status;
+    if (code) this.code = code;
+    if (details) this.details = details;
   }
 }
 
@@ -90,6 +102,29 @@ export function setOrdering(db, { paused, message } = {}, now, opts) {
   return getOrdering(db, now, opts);
 }
 
+// ---------------- 画像 ----------------
+/** 写真（AI生成または店舗撮影）があれば写真を、なければイラストを使う */
+function imageFor(id) {
+  const photo = path.join(PUBLIC_DIR, "images", "photos", `${id}.webp`);
+  if (fs.existsSync(photo)) return { image: `/images/photos/${id}.webp`, imageKind: "photo" };
+  const art = path.join(PUBLIC_DIR, "images", "dishes", `${id}.svg`);
+  if (fs.existsSync(art)) return { image: `/images/dishes/${id}.svg`, imageKind: "illustration" };
+  return { image: null, imageKind: null };
+}
+
+// ---------------- できあがり時間の目安 ----------------
+const roundUp5 = (n) => Math.max(5, Math.ceil(n / 5) * 5);
+/** 調理待ちの注文の数から、混雑による追加時間（分）を出す */
+export function queueMinutes(db, date) {
+  const { n } = db.prepare("SELECT COUNT(*) n FROM orders WHERE business_date = ? AND status IN ('received', 'cooking')").get(date);
+  return Math.min(SHOP.maxQueueMinutes, Math.round(n * SHOP.minutesPerQueuedOrder));
+}
+/** 料理の種類の一覧と混雑から、できあがりまでの目安（5分単位で切り上げ） */
+export function estimateMinutes(categories, queue) {
+  const prep = Math.max(0, ...categories.map((c) => SHOP.prepMinutes[c] ?? 10));
+  return roundUp5(prep + queue);
+}
+
 // ---------------- メニュー ----------------
 /**
  * メニューを返す。お客様向けは現在の季節に提供する商品だけ、
@@ -117,10 +152,20 @@ export function getMenu(db, { all = false, now = new Date(), hoursEnforced = tru
     soldOut: !!r.sold_out,
     seasons: JSON.parse(r.seasons),
     allergens: JSON.parse(r.allergens),
+    ...imageFor(r.id),
+    en: EN.items[r.id] ? { name: EN.items[r.id][0], desc: EN.items[r.id][1] } : null,
   })).filter((i) => all || inSeason(i.seasons, season.id));
-  const seasons = SEASONS.map(({ months, ...s }) => s);
+  for (const c of categories) c.en = EN.categories[c.id] ?? null;
+  for (const [key, g] of Object.entries(optionGroups)) g.en = EN.optionGroups[key] ?? null;
+  const seasons = SEASONS.map(({ months, ...s }) => ({ ...s, en: EN.seasons[s.id] }));
   const ordering = getOrdering(db, now, { hoursEnforced });
-  return { shop: { ...SHOP, season, ordering }, seasons, allergens: ALLERGENS, categories, optionGroups, items };
+  const queue = queueMinutes(db, businessDate(now));
+  return {
+    shop: { ...SHOP, season: { ...season, en: EN.seasons[season.id] }, ordering, queueMinutes: queue, en: EN.shop },
+    seasons, allergens: ALLERGENS, categories, optionGroups, items,
+    callReasons: CALL_REASONS,
+    i18n: { en: { allergens: EN.allergens, tags: EN.tags } },
+  };
 }
 
 export function setSoldOut(db, itemId, soldOut) {
@@ -141,7 +186,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
   if (!isPlainObject(input)) throw new HttpError(400, "リクエスト形式が不正です");
 
   const ordering = getOrdering(db, now, { hoursEnforced });
-  if (!ordering.open) throw new HttpError(409, ordering.message);
+  if (!ordering.open) throw new HttpError(409, ordering.message, "ordering_closed", { reason: ordering.reason });
 
   const mode = input.mode;
   if (mode !== "eatin" && mode !== "takeout") throw new HttpError(400, "受け取り方法が不正です");
@@ -151,22 +196,22 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
   if (mode === "eatin") {
     tableNo = Number(input.tableNo);
     if (!Number.isInteger(tableNo) || tableNo < 1 || tableNo > SHOP.tables) {
-      throw new HttpError(400, "テーブル番号を選択してください");
+      throw new HttpError(400, "テーブル番号を選択してください", "table_required");
     }
   } else {
     pickupTime = cleanText(input.pickupTime, 20) || "できあがり次第";
     if (pickupTime !== "できあがり次第") {
-      if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(pickupTime)) throw new HttpError(400, "受け取り時間が不正です");
+      if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(pickupTime)) throw new HttpError(400, "受け取り時間が不正です", "pickup_time");
       const t = minutesOf(pickupTime);
       if (hoursEnforced && (t < nowMinutes(now) || t > minutesOf(SHOP.closeTime))) {
-        throw new HttpError(400, `受け取り時間は現在から閉店（${SHOP.closeTime}）までの間で選んでください`);
+        throw new HttpError(400, `受け取り時間は現在から閉店（${SHOP.closeTime}）までの間で選んでください`, "pickup_time");
       }
     }
   }
 
 
   const lines = input.lines;
-  if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "カートが空です");
+  if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "カートが空です", "cart_empty");
   if (lines.length > MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています");
 
   const itemStmt = db.prepare("SELECT * FROM items WHERE id = ?");
@@ -177,9 +222,9 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
     if (!isPlainObject(line)) throw new HttpError(400, "注文明細が不正です");
     const item = itemStmt.get(String(line.itemId));
     if (!item) throw new HttpError(400, "存在しない商品が含まれています");
-    if (item.sold_out) throw new HttpError(409, `「${item.name}」は売り切れました`);
+    if (item.sold_out) throw new HttpError(409, `「${item.name}」は売り切れました`, "sold_out", { itemId: item.id });
     if (!inSeason(JSON.parse(item.seasons), season.id)) {
-      throw new HttpError(409, `「${item.name}」は現在の季節（${season.name}）には提供していません`);
+      throw new HttpError(409, `「${item.name}」は現在の季節（${season.name}）には提供していません`, "out_of_season", { itemId: item.id });
     }
 
     const qty = Number(line.qty);
@@ -203,7 +248,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
         throw new HttpError(400, "オプションの選択肢が不正です");
       }
       if (g.type === "single" && picks.length > 1) throw new HttpError(400, `${g.name}は1つだけ選択できます`);
-      if (g.required && picks.length === 0) throw new HttpError(400, `「${item.name}」の${g.name}を選択してください`);
+      if (g.required && picks.length === 0) throw new HttpError(400, `「${item.name}」の${g.name}を選択してください`, "option_required", { itemId: item.id });
       normalized[key] = picks;
       for (const i of picks) {
         optionPrice += g.choices[i].price;
@@ -213,6 +258,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
 
     return {
       itemId: item.id,
+      category: item.category_id,
       name: item.name,
       emoji: item.emoji,
       options: normalized,
@@ -223,7 +269,9 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
   });
 
   const total = priced.reduce((s, l) => s + l.unitPrice * l.qty, 0);
+  const estimatedMinutes = estimateMinutes(priced.map((l) => l.category), queueMinutes(db, businessDate(now)));
   return {
+    estimatedMinutes,
     mode,
     tableNo,
     pickupTime,
@@ -257,9 +305,9 @@ export function createOrder(db, input, now = new Date(), opts = {}) {
       "SELECT COALESCE(MAX(order_no), 0) + 1 AS next FROM orders WHERE business_date = ?",
     ).get(date);
     const res = db.prepare(`INSERT INTO orders
-      (public_id, request_id, order_no, business_date, mode, table_no, pickup_time, customer_name, note, payment, status, total, tax, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?)`).run(
-      publicId, requestId, next, date, o.mode, o.tableNo, o.pickupTime, o.customerName, o.note, o.payment, o.total, o.tax, ts, ts,
+      (public_id, request_id, order_no, business_date, mode, table_no, pickup_time, customer_name, note, payment, status, total, tax, estimated_minutes, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)`).run(
+      publicId, requestId, next, date, o.mode, o.tableNo, o.pickupTime, o.customerName, o.note, o.payment, o.total, o.tax, o.estimatedMinutes, ts, ts,
     );
     const orderId = Number(res.lastInsertRowid);
     const lineStmt = db.prepare(`INSERT INTO order_lines
@@ -300,6 +348,7 @@ function hydrate(db, row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     settledAt: row.settled_at,
+    estimatedMinutes: row.estimated_minutes,
     lines,
   };
 }
@@ -417,4 +466,41 @@ export function checkSession(db, token, now = new Date()) {
 }
 export function deleteSession(db, token) {
   if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+}
+
+// ---------------- スタッフ呼び出し ----------------
+const MAX_OPEN_CALLS_PER_TABLE = 3;
+const callView = (r) => {
+  const reason = CALL_REASONS.find((x) => x.id === r.reason);
+  return { id: r.id, tableNo: r.table_no, reason: r.reason, reasonName: reason?.name ?? r.reason, emoji: reason?.emoji ?? "🙋", createdAt: r.created_at, handledAt: r.handled_at };
+};
+
+/** お客様がスタッフを呼ぶ。同じテーブル・同じ用件の未対応の呼び出しがあれば、新しく作らずそれを返す */
+export function createCall(db, input, now = new Date()) {
+  const tableNo = Number(input?.tableNo);
+  if (!Number.isInteger(tableNo) || tableNo < 1 || tableNo > SHOP.tables) {
+    throw new HttpError(400, "テーブル番号を選択してください", "table_required");
+  }
+  if (!CALL_REASONS.some((x) => x.id === input?.reason)) throw new HttpError(400, "用件が不正です", "bad_reason");
+  const open = db.prepare("SELECT * FROM calls WHERE table_no = ? AND handled_at IS NULL ORDER BY id").all(tableNo);
+  const same = open.find((c) => c.reason === input.reason);
+  if (same) return { call: callView(same), created: false };
+  if (open.length >= MAX_OPEN_CALLS_PER_TABLE) {
+    throw new HttpError(429, "スタッフがまもなく伺います。少々お待ちください", "call_pending");
+  }
+  const res = db.prepare("INSERT INTO calls (table_no, reason, created_at) VALUES (?, ?, ?)").run(tableNo, input.reason, now.toISOString());
+  return { call: callView(db.prepare("SELECT * FROM calls WHERE id = ?").get(Number(res.lastInsertRowid))), created: true };
+}
+
+/** 未対応の呼び出し（古い順）。前日以前の取り残しは含めない */
+export function listOpenCalls(db, now = new Date()) {
+  const since = new Date(now.getTime() - 12 * 3600 * 1000).toISOString();
+  return db.prepare("SELECT * FROM calls WHERE handled_at IS NULL AND created_at >= ? ORDER BY id").all(since).map(callView);
+}
+
+export function handleCall(db, id, now = new Date()) {
+  const row = db.prepare("SELECT * FROM calls WHERE id = ?").get(id);
+  if (!row) throw new HttpError(404, "呼び出しが見つかりません");
+  if (!row.handled_at) db.prepare("UPDATE calls SET handled_at = ? WHERE id = ?").run(now.toISOString(), id);
+  return callView(db.prepare("SELECT * FROM calls WHERE id = ?").get(id));
 }

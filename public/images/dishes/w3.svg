@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="アペロール・スプリッツ">
+<defs><radialGradient id="g" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>
+<rect width="400" height="300" fill="#fde3cc"/><rect width="400" height="300" fill="url(#g)"/>
+<ellipse cx="200" cy="252" rx="80" ry="14" fill="#000" opacity=".12"/><path d="M140 70h120l-12 176h-96z" fill="#ffffff" opacity=".55" stroke="#c9d3da" stroke-width="3"/><path d="M145 110h110l-9 132h-92z" fill="#f2752a" opacity=".92"/><rect x="160" y="118" width="34" height="30" rx="6" fill="#ffffff" opacity=".5" transform="rotate(-12 177 133)"/><rect x="200" y="128" width="34" height="30" rx="6" fill="#ffffff" opacity=".45" transform="rotate(14 217 143)"/><circle cx="250" cy="92" r="24" fill="#f4a33a" /><circle cx="250" cy="92" r="18" fill="#ffffff" opacity=".35"/>
+</svg>

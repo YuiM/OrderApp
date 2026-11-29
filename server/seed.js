@@ -7,6 +7,10 @@ export const SHOP = {
   lastOrder: "21:30",     // ラストオーダー（これ以降は注文を受け付けません）
   closeTime: "22:00",     // 閉店（テイクアウトの受け取り時間の上限）
   closeHour: 22,
+  // できあがり時間の目安（分）：注文に含まれる料理のうち最も時間がかかるもの + 混雑分
+  prepMinutes: { antipasto: 6, pizza: 12, pasta: 12, secondo: 18, dolce: 6, drink: 3 },
+  minutesPerQueuedOrder: 1.5, // 調理待ちの注文1件あたりの追加時間
+  maxQueueMinutes: 30,
   taxRate: 10,
   tables: 16,
 };
@@ -17,6 +21,15 @@ export const SEASONS = [
   { id: "summer", name: "夏", emoji: "☀️", months: [6, 7, 8], title: "夏のさっぱりフェア", subtitle: "冷製パスタとフルーツの6〜8月限定メニュー", color: "#1f8fc4" },
   { id: "autumn", name: "秋", emoji: "🍁", months: [9, 10, 11], title: "秋の味覚フェア", subtitle: "きのこ・栗・新酒の9〜11月限定メニュー", color: "#c2602a" },
   { id: "winter", name: "冬", emoji: "❄️", months: [12, 1, 2], title: "冬のあったかフェア", subtitle: "煮込みと牡蠣、ホットワインの12〜2月限定メニュー", color: "#4767a3" },
+];
+
+// お客様の「スタッフを呼ぶ」の用件
+export const CALL_REASONS = [
+  { id: "water", name: "お水", en: "Water", emoji: "💧" },
+  { id: "cutlery", name: "取り皿・カトラリー", en: "Plates & cutlery", emoji: "🍴" },
+  { id: "order", name: "注文の相談", en: "Help with ordering", emoji: "💬" },
+  { id: "bill", name: "お会計", en: "The bill", emoji: "🧾" },
+  { id: "other", name: "その他", en: "Something else", emoji: "🙋" },
 ];
 
 export const CATEGORIES = [

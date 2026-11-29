@@ -128,6 +128,15 @@ button { cursor: pointer; border: 0; background: none; }
 .k-count.soft { background: var(--card); color: var(--text); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* Staff calls */
+.calls-bar { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 16px; background: #3a1f1d; border-bottom: 1px solid var(--line); }
+.call-chip { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 999px; background: var(--red); color: #fff; animation: pop .3s; }
+.call-chip.late { animation: flash 1.2s infinite; }
+.call-what { font-size: 15px; }
+.call-ago { font-size: 12px; opacity: .85; }
+.call-chip .kbtn { background: #fff; color: #1e1b1a; border-color: #fff; }
+.elapsed small { margin-left: 4px; opacity: .8; }
+
 /* Bills */
 .bills { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
 .bill { background: var(--panel); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }

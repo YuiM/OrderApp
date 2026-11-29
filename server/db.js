@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS items (
   allergens   TEXT NOT NULL DEFAULT '[]'    -- JSON: 特定原材料
 );
 
+CREATE TABLE IF NOT EXISTS calls (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  table_no   INTEGER NOT NULL,              -- スタッフ呼び出し
+  reason     TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  handled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_calls_open ON calls (handled_at, table_no);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,               -- スタッフのログインセッション（トークンはハッシュで保存）
   expires_at TEXT NOT NULL
@@ -53,6 +62,7 @@ CREATE TABLE IF NOT EXISTS orders (
   public_id     TEXT NOT NULL UNIQUE,       -- お客様側URLで使う推測困難なID
   request_id    TEXT,                       -- 再送時の二重注文防止用（クライアントが生成）
   settled_at    TEXT,                       -- レジでの会計が済んだ日時
+  estimated_minutes INTEGER,                -- 注文時に計算した、できあがりまでの目安（分）
   order_no      INTEGER NOT NULL,           -- 当日の通し番号
   business_date TEXT NOT NULL,              -- YYYY-MM-DD
   mode          TEXT NOT NULL CHECK (mode IN ('eatin', 'takeout')),
@@ -85,7 +95,7 @@ CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -108,6 +118,7 @@ function migrate(db) {
     if (!cols("items").includes("seasons")) db.exec("ALTER TABLE items ADD COLUMN seasons TEXT NOT NULL DEFAULT '[]'");   // v2: 季節メニュー
     if (!cols("orders").includes("request_id")) db.exec("ALTER TABLE orders ADD COLUMN request_id TEXT");                 // v2: 二重注文防止
     if (!cols("orders").includes("settled_at")) db.exec("ALTER TABLE orders ADD COLUMN settled_at TEXT");                 // v3: レジ会計
+    if (!cols("orders").includes("estimated_minutes")) db.exec("ALTER TABLE orders ADD COLUMN estimated_minutes INTEGER"); // v4: できあがり目安
     const addAllergens = !cols("items").includes("allergens");
     if (addAllergens) db.exec("ALTER TABLE items ADD COLUMN allergens TEXT NOT NULL DEFAULT '[]'");                        // v3: アレルギー表示
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_request ON orders (request_id)");

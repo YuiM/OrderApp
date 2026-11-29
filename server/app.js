@@ -6,6 +6,7 @@ import {
   HttpError, getMenu, setSoldOut, createOrder, getOrderByPublicId, toCustomerView,
   listOrders, updateStatus, summary, setSeasonMode, getOrdering, setOrdering,
   listBills, settleOrders, createSession, checkSession, deleteSession, businessDate,
+  createCall, listOpenCalls, handleCall,
 } from "./service.js";
 import {
   securityHeaders, RateLimiter, pickEncoding, compress, etagOf, parseCookies, safeEqual,
@@ -47,11 +48,12 @@ export function createApp({
   const startedAt = Date.now();
   const headers = securityHeaders({ hsts: secureCookies });
   const L = {
-    ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, ...limits,
+    ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10, ...limits,
   };
   const orderIpLimiter = new RateLimiter({ limit: L.ordersPerIp, windowMs: 10 * 60_000 });
   const orderTableLimiter = new RateLimiter({ limit: L.ordersPerTable, windowMs: 10 * 60_000 });
   const loginLimiter = new RateLimiter({ limit: L.loginPerIp, windowMs: 10 * 60_000 });
+  const callLimiter = new RateLimiter({ limit: L.callsPerTable, windowMs: 10 * 60_000 });
   const opts = () => ({ hoursEnforced });
 
   // ---------- Server-Sent Events ----------
@@ -137,7 +139,7 @@ export function createApp({
 
   function limited(result, message) {
     if (result.ok) return;
-    const err = new HttpError(429, message);
+    const err = new HttpError(429, message, "rate_limited");
     err.headers = { "Retry-After": String(result.retryAfter) };
     throw err;
   }
@@ -250,6 +252,17 @@ export function createApp({
       if (m === "GET") return json(req, res, 200, toCustomerView(order));
     }
 
+    if (m === "POST" && p === "/api/calls") {
+      const body = await readJson(req);
+      limited(callLimiter.take(`t${Number(body?.tableNo)}`), "呼び出しが多すぎます。少々お待ちください");
+      const { call, created } = createCall(db, body, now);
+      if (created) {
+        logger.info("staff call", { table: call.tableNo, reason: call.reason });
+        toKitchen("call", call);
+      }
+      return json(req, res, created ? 201 : 200, { id: call.id, reason: call.reason, createdAt: call.createdAt });
+    }
+
     // ===== スタッフのログイン =====
     if (m === "POST" && p === "/api/kitchen/login") {
       const ip = clientIp(req);
@@ -324,6 +337,13 @@ export function createApp({
       }
 
       if (m === "GET" && p === "/api/kitchen/bills") return json(req, res, 200, listBills(db, businessDate(now)));
+
+      if (m === "GET" && p === "/api/kitchen/calls") return json(req, res, 200, listOpenCalls(db, now));
+      if (m === "POST" && (match = p.match(/^\/api\/kitchen\/calls\/(\d+)\/handle$/))) {
+        const call = handleCall(db, Number(match[1]), now);
+        toKitchen("callHandled", call);
+        return json(req, res, 200, call);
+      }
       if (m === "POST" && p === "/api/kitchen/bills/settle") {
         const body = await readJson(req);
         const settled = body.settled !== false;
@@ -360,7 +380,10 @@ export function createApp({
       const status = err instanceof HttpError ? err.status : 500;
       if (status === 500) logger.error("unhandled error", { error: err.stack || String(err), path: url?.pathname });
       if (res.headersSent) return res.end();
-      json(req, res, status, { error: status === 500 ? "サーバーエラーが発生しました" : err.message }, err.headers || {});
+      const body = { error: status === 500 ? "サーバーエラーが発生しました" : err.message };
+      if (err.code) body.code = err.code;
+      if (err.details) body.details = err.details;
+      json(req, res, status, body, err.headers || {});
     }
   });
   /** 停止時に、開きっぱなしのリアルタイム接続を閉じる（閉じないと server.close が終わらない） */

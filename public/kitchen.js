@@ -22,6 +22,7 @@
     menu: null,
     ordering: null,
     bills: [],
+    calls: [],
   };
   let es = null;
 
@@ -57,7 +58,7 @@
     $("#loginView").hidden = true;
     $("#kitchenView").hidden = false;
     $("#keyInput").value = "";
-    await Promise.all([loadActive(), loadOrdering(), loadBills()]);
+    await Promise.all([loadActive(), loadOrdering(), loadBills(), loadCalls()]);
     connect();
   }
   function showLogin(msg = "") {
@@ -77,7 +78,7 @@
     es?.close();
     setConn("wait");
     es = new EventSource("/api/kitchen/events"); // ログインCookieで認証（URLにキーを載せない）
-    es.onopen = () => { setConn("ok"); loadActive(); loadOrdering(); loadBills(); }; // 再接続時に取りこぼしを補完
+    es.onopen = () => { setConn("ok"); loadActive(); loadOrdering(); loadBills(); loadCalls(); }; // 再接続時に取りこぼしを補完
     es.onerror = async () => {
       setConn("ng");
       // ログイン切れで接続できないのか、単なる通信断かを確認する
@@ -103,6 +104,18 @@
       if (state.tab === "history") loadHistory();
     });
     es.addEventListener("bills", () => loadBills());
+    es.addEventListener("call", (ev) => {
+      const c = JSON.parse(ev.data);
+      if (!state.calls.some((x) => x.id === c.id)) state.calls.push(c);
+      renderCalls();
+      chime([660, 990, 660, 990]);
+      toast(`🙋 ${c.tableNo}番テーブル：${c.reasonName}`);
+    });
+    es.addEventListener("callHandled", (ev) => {
+      const c = JSON.parse(ev.data);
+      state.calls = state.calls.filter((x) => x.id !== c.id);
+      renderCalls();
+    });
     es.addEventListener("ordering", (ev) => { state.ordering = JSON.parse(ev.data); renderOrdering(); });
     es.addEventListener("season", (ev) => {
       if (!state.menu) return;
@@ -151,6 +164,30 @@
     } catch (e) { report(e); }
   }
 
+  // ---------- スタッフ呼び出し ----------
+  async function loadCalls() {
+    try { state.calls = await api("/api/kitchen/calls"); renderCalls(); } catch (e) { report(e); }
+  }
+  function renderCalls() {
+    const bar = $("#callsBar");
+    bar.hidden = state.calls.length === 0;
+    const ago = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
+    bar.innerHTML = state.calls.map((c) => `
+      <div class="call-chip ${ago(c.createdAt) >= 3 ? "late" : ""}">
+        <span class="call-what">${c.emoji} <b>${c.tableNo}番</b> ${esc(c.reasonName)}</span>
+        <span class="call-ago">${ago(c.createdAt)}分前</span>
+        <button class="kbtn small go-ready" data-call="${c.id}">対応済み</button>
+      </div>`).join("");
+  }
+  async function handleCall(btn) {
+    btn.disabled = true;
+    try {
+      await api(`/api/kitchen/calls/${btn.dataset.call}/handle`, { method: "POST" });
+      state.calls = state.calls.filter((x) => x.id !== Number(btn.dataset.call));
+      renderCalls();
+    } catch (e) { report(e); btn.disabled = false; }
+  }
+
   // ---------- 注文ボード ----------
   async function loadActive() {
     try {
@@ -169,13 +206,14 @@
 
   function ticket(o) {
     const mins = Math.floor((Date.now() - new Date(o.createdAt)) / 60000);
-    const late = o.status !== "ready" && mins >= 15;
+    const target = o.estimatedMinutes ?? 15; // 注文時にお客様へ伝えた目安を過ぎたら強調
+    const late = o.status !== "ready" && mins >= target;
     const where = o.mode === "eatin"
       ? `<span class="t-where">🍽 ${o.tableNo}番</span>`
       : `<span class="t-where takeout">🛍 ${esc(o.pickupTime)}</span>`;
     const next = NEXT[o.status];
     return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""}" aria-label="注文 ${pad(o.orderNo)}">
-      <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過</span></div>
+      <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
       ${o.customerName ? `<div class="t-meta">${esc(o.customerName)} 様</div>` : ""}
       <ul class="t-lines">${o.lines.map((l) => `<li><span class="q">×${l.qty}</span><span>${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span></li>`).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
@@ -346,11 +384,11 @@
     } catch {}
     return audio;
   }
-  function chime() {
+  function chime(notes = [880, 1175, 1568]) {
     if (!state.sound || !initAudio()) return;
     try {
       const t = audio.currentTime;
-      [880, 1175, 1568].forEach((f, i) => {
+      notes.forEach((f, i) => {
         const o = audio.createOscillator(), g = audio.createGain();
         o.frequency.value = f; o.type = "sine";
         g.gain.setValueAtTime(0.0001, t + i * 0.15);
@@ -409,6 +447,8 @@
     if (b) return changeStatus(b);
     const s = e.target.closest("button[data-settle]");
     if (s) return settle(s, !s.dataset.unsettle);
+    const c = e.target.closest("button[data-call]");
+    if (c) return handleCall(c);
   });
   $("#itemsList").addEventListener("change", (e) => { if (e.target.dataset.item) toggleItem(e.target); });
   $("#seasonSwitch").addEventListener("click", async (e) => {
@@ -425,7 +465,7 @@
   const tick = () => { const d = new Date(); $("#clock").textContent = `${d.getHours()}:${pad(d.getMinutes())}`; };
   tick();
   setInterval(tick, 10000);
-  setInterval(() => { if (state.tab === "board" && state.orders.size) renderBoard(); }, 30000); // 経過時間の更新
+  setInterval(() => { if (state.tab === "board" && state.orders.size) renderBoard(); if (state.calls.length) renderCalls(); }, 30000); // 経過時間の更新
   setInterval(() => { if (!$("#kitchenView").hidden) loadOrdering(); }, 60000); // 営業時間の切り替わりを反映
 
   // すでにログイン済み（Cookieが有効）ならそのまま開く
