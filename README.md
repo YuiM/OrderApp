@@ -173,14 +173,7 @@ npm run backup   # 手動バックアップ
 npm run reset-db # DBを削除（次回起動時に初期メニューで作り直す）
 ```
 
-**CI（GitHub 上での自動テスト）**：設定ファイルを [docs/ci-workflow.yml](docs/ci-workflow.yml) に用意しています。Node 22 と 24 でのテスト、Docker イメージのビルド、起動確認を行う内容です。
-GitHub にこのファイルを追加するには、ログインに `workflow` 権限が必要なので、今は有効にしていません。有効にするときは、次の手順で行います。
-
-```bash
-gh auth refresh -h github.com -s workflow   # ブラウザで承認
-mkdir -p .github/workflows && git mv docs/ci-workflow.yml .github/workflows/ci.yml
-git commit -m "Enable CI" && git push
-```
+**CI（GitHub 上での自動テスト）**：GitHub に push すると、GitHub Actions が Node 22 と 24 でのテスト、Docker イメージのビルド、起動確認を自動で行います（[.github/workflows/ci.yml](.github/workflows/ci.yml)）。
 
 **メニューの変更**：[server/seed.js](server/seed.js) を編集して `npm run reset-db` を実行します。既存のDBは起動時に自動で新しい形式へ移行されます。注文履歴、変更した価格、品切れの状態は残ります。
 
