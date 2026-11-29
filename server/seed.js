@@ -8,6 +8,14 @@ export const SHOP = {
   tables: 16,
 };
 
+// 季節の定義（月は 1〜12）。季節は日付から自動判定し、キッチン画面から手動で切り替えることもできます
+export const SEASONS = [
+  { id: "spring", name: "春", emoji: "🌸", months: [3, 4, 5], title: "春の彩りフェア", subtitle: "旬の春野菜と苺を使った3〜5月限定メニュー", color: "#d9668a" },
+  { id: "summer", name: "夏", emoji: "☀️", months: [6, 7, 8], title: "夏のさっぱりフェア", subtitle: "冷製パスタとフルーツの6〜8月限定メニュー", color: "#1f8fc4" },
+  { id: "autumn", name: "秋", emoji: "🍁", months: [9, 10, 11], title: "秋の味覚フェア", subtitle: "きのこ・栗・新酒の9〜11月限定メニュー", color: "#c2602a" },
+  { id: "winter", name: "冬", emoji: "❄️", months: [12, 1, 2], title: "冬のあったかフェア", subtitle: "煮込みと牡蠣、ホットワインの12〜2月限定メニュー", color: "#4767a3" },
+];
+
 export const CATEGORIES = [
   { id: "antipasto", name: "アンティパスト" },
   { id: "pizza", name: "ピッツァ" },
@@ -157,4 +165,59 @@ export const ITEMS = [
     desc: "食後の一杯に。", kcal: 5, tags: [], options: [] },
   { id: "w8", cat: "drink", name: "カフェラテ", price: 550, emoji: "🥛", color: "#f3ebe1",
     desc: "エスプレッソとスチームミルク。", kcal: 150, tags: [], options: ["coffeeTemp"] },
+
+  // ---------------- 季節限定メニュー（seasons に提供する季節を指定。指定なしは通年） ----------------
+  // 春
+  { id: "sp1", cat: "antipasto", seasons: ["spring"], name: "春野菜のバーニャカウダ", price: 1280, emoji: "🥕", color: "#fde3ec",
+    desc: "菜の花・スナップえんどう・新玉ねぎを温かいアンチョビソースで。", kcal: 290, tags: [], options: [] },
+  { id: "sp2", cat: "pizza", seasons: ["spring"], name: "春キャベツとしらすのピッツァ", price: 1580, emoji: "🍕", color: "#eef6dc",
+    desc: "甘い春キャベツと釜揚げしらす、レモンの香り。", kcal: 720, tags: [], options: ["pizzaSize", "pizzaTopping"] },
+  { id: "sp3", cat: "pasta", seasons: ["spring"], name: "桜えびと菜の花のペペロンチーノ", price: 1580, emoji: "🦐", color: "#fde3ec",
+    desc: "駿河湾産桜えびの香ばしさと菜の花のほろ苦さ。", kcal: 690, tags: ["人気"], options: ["pastaSize", "pastaTopping"], recommended: true },
+  { id: "sp4", cat: "dolce", seasons: ["spring"], name: "苺のティラミス", price: 780, emoji: "🍓", color: "#fde3ec",
+    desc: "あまおうとマスカルポーネの春色ティラミス。", kcal: 360, tags: [], options: [] },
+  { id: "sp5", cat: "drink", seasons: ["spring"], name: "ロッシーニ（苺のスパークリング）", price: 980, emoji: "🍾", color: "#fde3ec",
+    desc: "苺のピューレとプロセッコのカクテル。", kcal: 130, tags: [], options: [] },
+
+  // 夏
+  { id: "su1", cat: "antipasto", seasons: ["summer"], name: "桃とブッラータのカプレーゼ", price: 1480, emoji: "🍑", color: "#fde6dc",
+    desc: "完熟白桃ととろけるブッラータ、ミントを添えて。", kcal: 320, tags: ["人気"], options: [] },
+  { id: "su2", cat: "pasta", seasons: ["summer"], name: "フルーツトマトの冷製カッペリーニ", price: 1480, emoji: "🍅", color: "#dcebf6",
+    desc: "高糖度トマトとバジルの冷たい極細パスタ。", kcal: 520, tags: [], options: ["pastaSize"], recommended: true },
+  { id: "su3", cat: "secondo", seasons: ["summer"], name: "夏野菜のカポナータと若鶏のグリル", price: 1880, emoji: "🍆", color: "#ece1f3",
+    desc: "なす・ズッキーニ・パプリカの甘酢煮込みを添えて。", kcal: 640, tags: [], options: [] },
+  { id: "su4", cat: "dolce", seasons: ["summer"], name: "シチリアレモンのグラニータ", price: 580, emoji: "🍧", color: "#fdf6c9",
+    desc: "シャリっと爽やかなシチリア風かき氷。", kcal: 140, tags: [], options: [] },
+  { id: "su5", cat: "drink", seasons: ["summer"], name: "ベリーニ（白桃スパークリング）", price: 980, emoji: "🥂", color: "#fde6dc",
+    desc: "白桃のピューレとプロセッコ。ヴェネツィア生まれの一杯。", kcal: 140, tags: [], options: [] },
+
+  // 秋
+  { id: "au1", cat: "antipasto", seasons: ["autumn"], name: "焼ききのこのマリネ", price: 880, emoji: "🍄", color: "#f1e4d6",
+    desc: "香ばしく焼いた数種のきのこをバルサミコでマリネ。", kcal: 150, tags: ["ヴィーガン"], options: [] },
+  { id: "au2", cat: "pizza", seasons: ["autumn"], name: "ポルチーニときのこのビアンカ", price: 1780, emoji: "🍕", color: "#f1e4d6",
+    desc: "トマトを使わない白いピッツァ。トリュフオイルを添えて。", kcal: 790, tags: [], options: ["pizzaSize", "pizzaTopping"] },
+  { id: "au3", cat: "pasta", seasons: ["autumn"], name: "ポルチーニのタリアテッレ", price: 1780, emoji: "🍝", color: "#f1e4d6",
+    desc: "自家製手打ち麺に濃厚なポルチーニのクリームソース。", kcal: 820, tags: ["人気"], options: ["pastaSize", "pastaTopping"], recommended: true },
+  { id: "au4", cat: "pasta", seasons: ["autumn"], name: "栗とかぼちゃのニョッキ", price: 1480, emoji: "🎃", color: "#fde9c9",
+    desc: "かぼちゃのニョッキに焦がしバターとセージ、栗を散らして。", kcal: 680, tags: [], options: [] },
+  { id: "au5", cat: "secondo", seasons: ["autumn"], name: "鴨胸肉のロースト 赤ワインソース", price: 2780, emoji: "🦆", color: "#f3dfd8",
+    desc: "しっとり焼き上げた鴨に、いちじくと赤ワインのソース。", kcal: 590, tags: [], options: [] },
+  { id: "au6", cat: "dolce", seasons: ["autumn"], name: "モンテビアンコ（マロンのデザート）", price: 780, emoji: "🌰", color: "#efe3d6",
+    desc: "イタリア版モンブラン。栗のクリームとメレンゲ。", kcal: 420, tags: [], options: [] },
+  { id: "au7", cat: "drink", seasons: ["autumn"], name: "ノヴェッロ（イタリア新酒）", price: 780, emoji: "🍷", color: "#f3dbe0",
+    desc: "その年に収穫したぶどうで造るフレッシュな赤ワイン。", kcal: 90, tags: [], options: ["wineSize"] },
+
+  // 冬
+  { id: "wi1", cat: "antipasto", seasons: ["winter"], name: "具だくさんミネストローネ", price: 780, emoji: "🥣", color: "#fbe0d8",
+    desc: "冬野菜と豆をじっくり煮込んだ温かいスープ。", kcal: 230, tags: ["ヴィーガン"], options: [] },
+  { id: "wi2", cat: "pizza", seasons: ["winter"], name: "牡蠣とほうれん草のピッツァ", price: 1880, emoji: "🦪", color: "#e1eef5",
+    desc: "広島産牡蠣とほうれん草、ガーリックバター。", kcal: 760, tags: [], options: ["pizzaSize", "pizzaTopping"] },
+  { id: "wi3", cat: "pasta", seasons: ["winter"], name: "白トリュフ香るカルボナーラ", price: 2280, emoji: "🥚", color: "#fdf4d2",
+    desc: "定番カルボナーラに白トリュフの香りをまとわせた冬の贅沢。", kcal: 880, tags: [], options: ["pastaSize", "pastaTopping"] },
+  { id: "wi4", cat: "secondo", seasons: ["winter"], name: "牛ほほ肉の赤ワイン煮込み", price: 2680, emoji: "🍖", color: "#f3dfd8",
+    desc: "バローロでとろとろに煮込んだブラザート。ポレンタ添え。", kcal: 710, tags: ["人気"], options: [], recommended: true },
+  { id: "wi5", cat: "dolce", seasons: ["winter"], name: "パネットーネ", price: 680, emoji: "🍞", color: "#fcecd2",
+    desc: "ミラノ伝統の発酵菓子。ドライフルーツたっぷり。", kcal: 380, tags: [], options: [] },
+  { id: "wi6", cat: "drink", seasons: ["winter"], name: "ヴィン・ブリュレ（ホットワイン）", price: 880, emoji: "🍷", color: "#f3dbe0",
+    desc: "スパイスとオレンジで温めた赤ワイン。", kcal: 160, tags: [], options: [] },
 ];

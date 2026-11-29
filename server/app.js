@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   HttpError, getMenu, setSoldOut, createOrder, getOrderByPublicId, toCustomerView,
-  listOrders, updateStatus, summary,
+  listOrders, updateStatus, summary, setSeasonMode,
 } from "./service.js";
 
 const PUBLIC_DIR = path.resolve(fileURLToPath(new URL("../public", import.meta.url)));
@@ -125,7 +125,8 @@ export function createApp({ db, kitchenKey, log = console.log }) {
     if (m === "GET" && p === "/api/menu") return json(res, 200, getMenu(db));
 
     if (m === "POST" && p === "/api/orders") {
-      const order = createOrder(db, await readJson(req));
+      const { order, created } = createOrder(db, await readJson(req));
+      if (!created) return json(res, 200, toCustomerView(order)); // 再送：同じ注文を返す
       log(`[order] #${order.orderNo} ${order.mode === "eatin" ? `table ${order.tableNo}` : "takeout"} ¥${order.total}`);
       publishOrder(order, "created");
       return json(res, 201, toCustomerView(order));
@@ -171,6 +172,16 @@ export function createApp({ db, kitchenKey, log = console.log }) {
       }
 
       if (m === "GET" && p === "/api/kitchen/summary") return json(res, 200, summary(db));
+
+      if (m === "GET" && p === "/api/kitchen/menu") return json(res, 200, getMenu(db, { all: true }));
+
+      if (m === "PATCH" && p === "/api/kitchen/settings") {
+        const body = await readJson(req);
+        const season = setSeasonMode(db, body.seasonMode);
+        log(`[season] mode=${season.mode} -> ${season.id}`);
+        for (const c of clients) if (c.kind === "kitchen") send(c, "season", season);
+        return json(res, 200, { season });
+      }
     }
 
     throw new HttpError(404, "Not Found");

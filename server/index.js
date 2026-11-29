@@ -13,7 +13,8 @@ const KITCHEN_KEY = process.env.KITCHEN_KEY || "kitchen1234";
 const db = openDb(DB_FILE);
 const server = createApp({ db, kitchenKey: KITCHEN_KEY });
 
-server.listen(PORT, HOST, () => {
+// backlog: 同時接続の待ち行列。OSの上限（macOSは既定128）を超える分はOS側で切り詰められます
+server.listen({ port: PORT, host: HOST, backlog: 511 }, () => {
   const lan = Object.values(os.networkInterfaces()).flat()
     .find((i) => i && i.family === "IPv4" && !i.internal)?.address;
   console.log(`\n🍝 Trattoria Sole モバイルオーダー起動`);

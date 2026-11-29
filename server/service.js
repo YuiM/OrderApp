@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { transaction } from "./db.js";
-import { SHOP } from "./seed.js";
+import { SHOP, SEASONS } from "./seed.js";
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -19,7 +19,8 @@ const TRANSITIONS = {
   served: ["ready"],
   cancelled: [],
 };
-const PAYMENTS = ["レジでお支払い", "QRコード決済", "クレジットカード"];
+// このアプリには決済機能はありません。お会計はすべてレジで行います
+const PAYMENT = "レジでお支払い";
 const MAX_LINES = 50;
 const MAX_QTY = 99;
 
@@ -29,8 +30,34 @@ export function businessDate(d = new Date()) {
 }
 export const taxOf = (total, rate = SHOP.taxRate) => Math.floor((total * rate) / (100 + rate));
 
+// ---------------- 季節 ----------------
+export const SEASON_IDS = SEASONS.map((s) => s.id);
+export const seasonForDate = (d = new Date()) => SEASONS.find((s) => s.months.includes(d.getMonth() + 1)).id;
+
+export function getSeasonMode(db) {
+  return db.prepare("SELECT value FROM settings WHERE key = 'season_mode'").get()?.value || "auto";
+}
+export function setSeasonMode(db, mode) {
+  if (mode !== "auto" && !SEASON_IDS.includes(mode)) throw new HttpError(400, "季節の指定が不正です");
+  db.prepare("INSERT INTO settings (key, value) VALUES ('season_mode', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(mode);
+  return getSeasonInfo(db);
+}
+/** 現在の季節（手動指定があればそちらを優先） */
+export function getSeasonInfo(db, now = new Date()) {
+  const mode = getSeasonMode(db);
+  const id = mode === "auto" ? seasonForDate(now) : mode;
+  const { months, ...season } = SEASONS.find((s) => s.id === id);
+  return { ...season, mode, auto: seasonForDate(now) };
+}
+const inSeason = (seasons, seasonId) => seasons.length === 0 || seasons.includes(seasonId);
+
 // ---------------- メニュー ----------------
-export function getMenu(db) {
+/**
+ * メニューを返す。お客様向けは現在の季節に提供する商品だけ、
+ * キッチン向け（all: true）は全商品を返す。
+ */
+export function getMenu(db, { all = false, now = new Date() } = {}) {
+  const season = getSeasonInfo(db, now);
   const categories = db.prepare("SELECT id, name FROM categories ORDER BY sort").all();
   const optionGroups = {};
   for (const g of db.prepare("SELECT * FROM option_groups").all()) {
@@ -49,8 +76,10 @@ export function getMenu(db) {
     options: JSON.parse(r.options),
     recommended: !!r.recommended,
     soldOut: !!r.sold_out,
-  }));
-  return { shop: SHOP, categories, optionGroups, items };
+    seasons: JSON.parse(r.seasons),
+  })).filter((i) => all || inSeason(i.seasons, season.id));
+  const seasons = SEASONS.map(({ months, ...s }) => s);
+  return { shop: { ...SHOP, season }, seasons, categories, optionGroups, items };
 }
 
 export function setSoldOut(db, itemId, soldOut) {
@@ -87,21 +116,23 @@ export function priceOrder(db, input) {
     }
   }
 
-  const payment = PAYMENTS.includes(input.payment) ? input.payment : null;
-  if (!payment) throw new HttpError(400, "お支払い方法を選択してください");
 
   const lines = input.lines;
   if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "カートが空です");
   if (lines.length > MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています");
 
   const itemStmt = db.prepare("SELECT * FROM items WHERE id = ?");
-  const groups = getMenu(db).optionGroups;
+  const groups = getMenu(db, { all: true }).optionGroups;
+  const season = getSeasonInfo(db);
 
   const priced = lines.map((line) => {
     if (!isPlainObject(line)) throw new HttpError(400, "注文明細が不正です");
     const item = itemStmt.get(String(line.itemId));
     if (!item) throw new HttpError(400, "存在しない商品が含まれています");
     if (item.sold_out) throw new HttpError(409, `「${item.name}」は売り切れました`);
+    if (!inSeason(JSON.parse(item.seasons), season.id)) {
+      throw new HttpError(409, `「${item.name}」は現在の季節（${season.name}）には提供していません`);
+    }
 
     const qty = Number(line.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) throw new HttpError(400, "数量が不正です");
@@ -150,14 +181,24 @@ export function priceOrder(db, input) {
     pickupTime,
     customerName: cleanText(input.customerName, 20),
     note: cleanText(input.note, 200),
-    payment,
+    payment: PAYMENT,
     lines: priced,
     total,
     tax: taxOf(total),
   };
 }
 
+/**
+ * 注文を作成する。同じ requestId で再送された場合は、新しく作らず最初の注文を返す
+ * （電波が不安定なときの再送や連打で二重注文にならないように）。
+ * 戻り値: { order, created }
+ */
 export function createOrder(db, input, now = new Date()) {
+  const requestId = typeof input?.requestId === "string" && /^[\w-]{8,64}$/.test(input.requestId) ? input.requestId : null;
+  if (requestId) {
+    const existing = db.prepare("SELECT id FROM orders WHERE request_id = ?").get(requestId);
+    if (existing) return { order: getOrderById(db, existing.id), created: false };
+  }
   const o = priceOrder(db, input);
   const date = businessDate(now);
   const ts = now.toISOString();
@@ -168,9 +209,9 @@ export function createOrder(db, input, now = new Date()) {
       "SELECT COALESCE(MAX(order_no), 0) + 1 AS next FROM orders WHERE business_date = ?",
     ).get(date);
     const res = db.prepare(`INSERT INTO orders
-      (public_id, order_no, business_date, mode, table_no, pickup_time, customer_name, note, payment, status, total, tax, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?)`).run(
-      publicId, next, date, o.mode, o.tableNo, o.pickupTime, o.customerName, o.note, o.payment, o.total, o.tax, ts, ts,
+      (public_id, request_id, order_no, business_date, mode, table_no, pickup_time, customer_name, note, payment, status, total, tax, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?)`).run(
+      publicId, requestId, next, date, o.mode, o.tableNo, o.pickupTime, o.customerName, o.note, o.payment, o.total, o.tax, ts, ts,
     );
     const orderId = Number(res.lastInsertRowid);
     const lineStmt = db.prepare(`INSERT INTO order_lines
@@ -180,7 +221,7 @@ export function createOrder(db, input, now = new Date()) {
     }
     return orderId;
   });
-  return getOrderById(db, id);
+  return { order: getOrderById(db, id), created: true };
 }
 
 function hydrate(db, row) {

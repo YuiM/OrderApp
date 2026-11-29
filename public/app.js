@@ -22,6 +22,25 @@
     return body;
   }
 
+  // 通信が切れたときに自動で再送する（サーバーは requestId で二重注文を防ぐ）
+  async function apiWithRetry(path, opts, tries = 3) {
+    for (let i = 1; ; i++) {
+      try {
+        return await api(path, opts);
+      } catch (e) {
+        const retryable = !e.status || e.status >= 500; // 通信エラー or サーバー側エラー
+        if (!retryable || i >= tries) throw e.status ? e : Object.assign(new Error("通信できませんでした。電波の良い場所で再度お試しください"), { status: 0 });
+        await new Promise((r) => setTimeout(r, 600 * i));
+      }
+    }
+  }
+  // http（非HTTPS）のLAN接続でも使えるID生成（crypto.randomUUID はHTTPS限定のため）
+  function randomId() {
+    const a = new Uint8Array(16);
+    crypto.getRandomValues(a);
+    return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   // ---------- 端末内の保存（失敗しても動作するように） ----------
   const store = {
     get(k, fb) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } },
@@ -75,9 +94,11 @@
 
   // ---------- メニュー ----------
   const TAG_CLASS = { 人気: "hot", 季節限定: "hot", 辛口: "hot", ヴィーガン: "green", ノンアル: "green" };
+  const isSeasonal = (item) => item.seasons?.length > 0;
   function itemCard(item) {
     const n = countInCart(item.id);
-    const tags = item.tags.map((t) => `<span class="tag ${TAG_CLASS[t] || ""}">${esc(t)}</span>`).join("");
+    const seasonTag = isSeasonal(item) ? `<span class="tag season">${D.shop.season.emoji} ${esc(D.shop.season.name)}限定</span>` : "";
+    const tags = seasonTag + item.tags.map((t) => `<span class="tag ${TAG_CLASS[t] || ""}">${esc(t)}</span>`).join("");
     return `
       <button class="menu-item ${item.soldOut ? "soldout" : ""}" data-item="${item.id}" ${item.soldOut ? 'aria-disabled="true"' : ""}>
         <div class="thumb" style="background:${item.color}">${item.emoji}${item.soldOut ? '<span class="soldout-label">本日終了</span>' : ""}</div>
@@ -95,7 +116,10 @@
 
   function sections() {
     const reco = D.items.filter((i) => i.recommended && !i.soldOut);
+    const seasonal = D.items.filter(isSeasonal);
+    const s = D.shop.season;
     return [
+      ...(seasonal.length ? [{ id: "season", name: `${s.emoji} ${s.name}の限定メニュー`, items: seasonal }] : []),
       ...(reco.length ? [{ id: "recommend", name: "シェフのおすすめ", items: reco, carousel: true }] : []),
       ...D.categories.map((c) => ({ ...c, items: D.items.filter((i) => i.cat === c.id) })),
     ];
@@ -121,7 +145,13 @@
       return;
     }
 
-    list.innerHTML = sections().map((s) => s.carousel
+    const s = D.shop.season;
+    const banner = `<button class="season-banner" data-cat="season">
+        <span class="sb-emoji" aria-hidden="true">${s.emoji}</span>
+        <span class="sb-text"><strong>${esc(s.title)}</strong><small>${esc(s.subtitle)}</small></span>
+        <span class="sb-arrow" aria-hidden="true">›</span>
+      </button>`;
+    list.innerHTML = banner + sections().map((s) => s.carousel
       ? `<section class="cat-section" id="cat-${s.id}">
           <h2 class="cat-heading">${esc(s.name)}</h2>
           <div class="reco-scroll">${s.items.map((i) => `
@@ -180,7 +210,9 @@
   }
 
   function setupShop() {
-    TITLES.menu = [D.shop.name, `${D.shop.subtitle} ・ ${D.shop.hours}`];
+    TITLES.menu = [D.shop.name, `${D.shop.subtitle} ・ ${D.shop.hours} ・ ${D.shop.season.emoji}${D.shop.season.name}メニュー`];
+    document.documentElement.style.setProperty("--season", D.shop.season.color);
+    document.documentElement.dataset.season = D.shop.season.id;
     document.title = `${D.shop.name} | モバイルオーダー`;
     const sel = $("#tableSelect");
     const prev = sel.value || new URLSearchParams(location.search).get("table") || "";
@@ -300,6 +332,7 @@
     const eatin = state.mode === "eatin";
     $("#tableField").hidden = !eatin;
     $("#timeField").hidden = eatin;
+    $("#payNote").textContent = eatin ? "💴 お会計は、お帰りの際にレジでお願いします。" : "💴 お会計は、お受け取りの際にレジでお願いします。";
     if (!eatin) fillTimes();
   }
 
@@ -327,19 +360,23 @@
 
     state.submitting = true;
     renderBottomBar();
+    const payload = {
+      mode: state.mode,
+      tableNo: eatin ? Number(tableNo) : undefined,
+      pickupTime: eatin ? undefined : $("#timeSelect").value,
+      customerName: $("#nameInput").value,
+      note: $("#noteInput").value,
+      lines: state.cart.map((c) => ({ itemId: c.id, qty: c.qty, options: c.opts })),
+    };
+    // 同じ内容での再送（応答が届かず再度タップした場合など）は同じIDを使い、二重注文を防ぐ
+    const sig = JSON.stringify(payload);
+    if (state.pending?.sig !== sig) state.pending = { sig, requestId: randomId() };
     try {
-      const order = await api("/api/orders", {
+      const order = await apiWithRetry("/api/orders", {
         method: "POST",
-        body: JSON.stringify({
-          mode: state.mode,
-          tableNo: eatin ? Number(tableNo) : undefined,
-          pickupTime: eatin ? undefined : $("#timeSelect").value,
-          customerName: $("#nameInput").value,
-          note: $("#noteInput").value,
-          payment: document.querySelector('input[name="pay"]:checked').value,
-          lines: state.cart.map((c) => ({ itemId: c.id, qty: c.qty, options: c.opts })),
-        }),
+        body: JSON.stringify({ ...payload, requestId: state.pending.requestId }),
       });
+      state.pending = null;
       state.history = [order, ...state.history.filter((o) => o.publicId !== order.publicId)];
       state.cart = [];
       $("#noteInput").value = "";
@@ -404,7 +441,7 @@
     $("#doneDetail").innerHTML = `
       <div class="line"><span>${o.mode === "eatin" ? "🍽 店内飲食" : "🛍 テイクアウト"}</span><span>${o.mode === "eatin" ? `${o.tableNo}番テーブル` : `受け取り ${esc(o.pickupTime)}`}</span></div>
       <div class="line"><span>ご注文時刻</span><span>${created.getHours()}:${pad(created.getMinutes())}</span></div>
-      <div class="line"><span>お支払い</span><span>${esc(o.payment)}</span></div>
+      <div class="line"><span>お会計</span><span>${o.mode === "eatin" ? "お帰りの際にレジで" : "お受け取り時にレジで"}</span></div>
       ${o.customerName ? `<div class="line"><span>お名前</span><span>${esc(o.customerName)} 様</span></div>` : ""}
       ${o.note ? `<div class="line"><span>ご要望</span><span>${esc(o.note)}</span></div>` : ""}
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">

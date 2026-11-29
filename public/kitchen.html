@@ -27,7 +27,7 @@
       <div class="k-brand">👨‍🍳 <strong>Trattoria Sole</strong> <span class="k-sub">キッチン</span></div>
       <nav class="k-tabs" role="tablist">
         <button class="k-tab active" data-tab="board">注文 <span class="k-count" id="activeCount">0</span></button>
-        <button class="k-tab" data-tab="items">品切れ管理</button>
+        <button class="k-tab" data-tab="items">メニュー管理</button>
         <button class="k-tab" data-tab="history">本日の注文</button>
       </nav>
       <div class="k-right">
@@ -57,7 +57,14 @@
 
       <!-- 品切れ管理 -->
       <section id="itemsTab" hidden>
-        <p class="hint">スイッチをオフにすると、お客様の画面で「本日終了」と表示され注文できなくなります。</p>
+        <div class="season-box">
+          <div>
+            <h3>季節メニュー</h3>
+            <p class="hint" id="seasonNow"></p>
+          </div>
+          <div class="season-switch" id="seasonSwitch" role="radiogroup" aria-label="季節メニューの切り替え"></div>
+        </div>
+        <p class="hint">スイッチをオフにすると、お客様の画面で「本日終了」と表示され注文できなくなります。季節限定の商品は、その季節のあいだだけお客様に表示されます。</p>
         <div id="itemsList" class="items-list"></div>
       </section>
 

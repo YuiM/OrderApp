@@ -84,6 +84,11 @@
       renderBoard();
       if (state.tab === "history") loadHistory();
     });
+    es.addEventListener("season", (ev) => {
+      if (!state.menu) return;
+      state.menu.shop.season = JSON.parse(ev.data);
+      if (state.tab === "items") renderItems();
+    });
     es.addEventListener("item", (ev) => {
       const { id, soldOut } = JSON.parse(ev.data);
       const it = state.menu?.items.find((i) => i.id === id);
@@ -121,7 +126,7 @@
     const next = NEXT[o.status];
     return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""}">
       <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過</span></div>
-      <div class="t-meta">${esc(o.payment)}${o.customerName ? `・${esc(o.customerName)} 様` : ""}</div>
+      ${o.customerName ? `<div class="t-meta">${esc(o.customerName)} 様</div>` : ""}
       <ul class="t-lines">${o.lines.map((l) => `<li><span class="q">×${l.qty}</span><span>${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span></li>`).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">
@@ -165,18 +170,27 @@
   // ---------- 品切れ管理 ----------
   async function loadItems() {
     try {
-      state.menu = await fetch("/api/menu").then((r) => r.json());
+      state.menu = await api("/api/kitchen/menu");
       renderItems();
     } catch (e) { toast("メニューを取得できませんでした"); }
   }
   function renderItems() {
     const m = state.menu;
+    const cur = m.shop.season;
+    const byId = Object.fromEntries(m.seasons.map((s) => [s.id, s]));
+    $("#seasonNow").textContent = cur.mode === "auto"
+      ? `日付から自動判定中：現在は ${cur.emoji}${cur.name}メニュー`
+      : `手動で ${cur.emoji}${cur.name}メニューに固定中（自動なら ${byId[cur.auto].emoji}${byId[cur.auto].name}）`;
+    $("#seasonSwitch").innerHTML = [{ id: "auto", emoji: "🗓", name: "自動" }, ...m.seasons].map((s) =>
+      `<button role="radio" aria-checked="${cur.mode === s.id}" class="${cur.mode === s.id ? "active" : ""}" data-season="${s.id}">${s.emoji} ${esc(s.name)}</button>`).join("");
+    const badges = (i) => i.seasons.map((id) => `<span class="s-badge">${byId[id].emoji}${esc(byId[id].name)}</span>`).join("");
+    const out = (i) => i.seasons.length > 0 && !i.seasons.includes(cur.id);
     $("#itemsList").innerHTML = m.categories.map((c) => `
       <h3 class="cat-title">${esc(c.name)}</h3>
       ${m.items.filter((i) => i.cat === c.id).map((i) => `
-        <label class="item-row ${i.soldOut ? "off" : ""}">
+        <label class="item-row ${i.soldOut ? "off" : ""} ${out(i) ? "out" : ""}">
           <span class="em">${i.emoji}</span>
-          <span class="nm">${esc(i.name)}<small>${yen(i.price)}・${i.soldOut ? "品切れ中" : "販売中"}</small></span>
+          <span class="nm">${esc(i.name)}${badges(i)}<small>${yen(i.price)}・${i.soldOut ? "品切れ中" : "販売中"}</small></span>
           <span class="switch"><input type="checkbox" data-item="${i.id}" ${i.soldOut ? "" : "checked"} aria-label="${esc(i.name)}を販売"><span></span></span>
         </label>`).join("")}`).join("");
   }
@@ -284,6 +298,16 @@
     if (b) changeStatus(b);
   });
   $("#itemsList").addEventListener("change", (e) => { if (e.target.dataset.item) toggleItem(e.target); });
+  $("#seasonSwitch").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-season]");
+    if (!b || b.classList.contains("active")) return;
+    try {
+      const { season } = await api("/api/kitchen/settings", { method: "PATCH", body: JSON.stringify({ seasonMode: b.dataset.season }) });
+      state.menu.shop.season = season;
+      renderItems();
+      toast(season.mode === "auto" ? `季節を自動判定に戻しました（${season.emoji}${season.name}）` : `${season.emoji}${season.name}メニューに切り替えました`);
+    } catch (err) { toast(err.message); }
+  });
 
   const tick = () => { const d = new Date(); $("#clock").textContent = `${d.getHours()}:${pad(d.getMinutes())}`; };
   tick();
