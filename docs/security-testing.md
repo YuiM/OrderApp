@@ -47,7 +47,7 @@
 
 | 検査 | 結果 | 対応 |
 | --- | --- | --- |
-| Semgrep（公開ルール＋自作ルール） | アプリのコードに指摘なし | 初回に、絵文字をエスケープせずにHTMLへ埋め込んでいた8箇所を検出して修正済み |
+| Semgrep（公開ルール＋自作ルール） | アプリのコードに指摘なし。Actions の SHA 固定後は、全ルールで指摘 0 件 | 初回に、絵文字をエスケープせずにHTMLへ埋め込んでいた8箇所を検出して修正済み |
 | Trivy（Docker イメージ） | 初回：HIGH 6件 → 対応後：HIGH・CRITICAL 0件（Alpine の MEDIUM 7・LOW 4 は報告のみ） | HIGH はすべて、元イメージに同梱の npm 内部のライブラリ（undici・brace-expansion）。アプリは npm を使わないため、npm・yarn・corepack をイメージから削除 |
 | ZAP ベースライン（本番モード） | FAIL 0・WARN 1（受け入れ済みの CSP `unsafe-inline`）・PASS 67 | 初回の指摘を受けて Cross-Origin-Embedder-Policy ヘッダーを追加 |
 | ZAP API スキャン 1/2（お客様向け） | FAIL 0・サーバーエラー 0。注文625件を実際に作成、攻撃を含む804件は入力チェックで拒否 | — |
@@ -66,7 +66,7 @@ CI でも、スキャン中に注文が50件以上作られたか（検査の深
 
 ## 判断が必要な事項
 
-1. **GitHub Actions の SHA 固定**：タグは後から別のコードに差し替えられるため、乗っ取りの経路になります。Semgrep のルール説明でも trivy-action の乗っ取り事例が挙げられています。少なくとも外部の Action（trivy-action・ZAP）は SHA 固定を推奨します（Dependabot が SHA の更新も提案します）。
+1. ~~**GitHub Actions の SHA 固定**~~ → **対応済み（2026-11-30）**。すべての Action をコミットの SHA で固定しました（`uses: 名前@SHA # 版`）。Dependabot が版の更新を、SHA ごと提案します。
 2. **CodeQL の有効化**：GitHub の設定（Settings → Code security → CodeQL analysis → Default）。公開リポジトリなので無料です。Semgrep と見つけ方が違うため併用を推奨します。
 3. **Dependabot アラートの有効化**：GitHub の設定（Settings → Code security）。
 4. **PRのマージを止める条件**：今は上表のとおりです。main ブランチの保護ルールで、この Security ワークフローの成功を必須にするかを決めます。

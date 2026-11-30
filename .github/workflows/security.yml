@@ -2,6 +2,7 @@ name: Security
 
 # SAST（Semgrep）・コンテナ検査（Trivy）・DAST（OWASP ZAP）
 # 運用ルールと結果の見方は docs/security-testing.md を参照
+# Actions は乗っ取り対策としてコミットの SHA で固定している（# の後ろは版。Dependabot が更新を提案する）
 on:
   pull_request:
   push:
@@ -25,7 +26,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install Semgrep
         run: pipx install semgrep==1.187.0
       - name: Scan (results go to the Security tab)
@@ -35,7 +36,7 @@ jobs:
           --sarif --output semgrep.sarif
       - name: Upload results
         if: always() && hashFiles('semgrep.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: semgrep.sarif
           category: semgrep
@@ -49,11 +50,11 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build image
         run: docker build -t order-app:scan .
       - name: Scan (results go to the Security tab)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: order-app:scan
           format: sarif
@@ -62,12 +63,12 @@ jobs:
           ignore-unfixed: true
       - name: Upload results
         if: always() && hashFiles('trivy.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy.sarif
           category: trivy
       - name: Gate — no fixable CRITICAL vulnerabilities
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: order-app:scan
           format: table
@@ -79,7 +80,7 @@ jobs:
     name: DAST baseline (OWASP ZAP, passive)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Start the app (production mode, throwaway DB)
         run: |
           docker build -t order-app:scan .
@@ -88,7 +89,7 @@ jobs:
             order-app:scan
           for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
       - name: ZAP baseline scan
-        uses: zaproxy/action-baseline@v0.15.0
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
         with:
           target: http://localhost:3000/
           rules_file_name: .zap/rules.tsv
@@ -112,7 +113,7 @@ jobs:
     #      「注文受付の一時停止」を実行し、以降の注文がすべて断られて検査が浅くなるため
     # 仕様書は scripts/scan-spec.rb でスキャン用に加工する（実在する商品IDに絞るなど。理由は同ファイル参照）
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build image and prepare scan specs
         run: |
           docker build -t order-app:scan .
@@ -132,7 +133,7 @@ jobs:
             order-app:scan
           for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
       - name: "ZAP API scan 1/2: customer APIs"
-        uses: zaproxy/action-api-scan@v0.10.0
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
         with:
           target: http://localhost:8081/public.yaml
           format: openapi
@@ -158,7 +159,7 @@ jobs:
             order-app:scan
           for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
       - name: "ZAP API scan 2/2: all APIs, staff authenticated"
-        uses: zaproxy/action-api-scan@v0.10.0
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
         with:
           target: http://localhost:8081/staff.yaml
           format: openapi
