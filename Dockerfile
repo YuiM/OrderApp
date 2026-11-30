@@ -1,6 +1,6 @@
 # Trattoria Sole モバイルオーダー
 # 依存パッケージはありません（Node.js 標準機能のみ）。
-FROM node:24-alpine
+FROM node:26-alpine
 
 ENV NODE_ENV=production \
     TZ=Asia/Tokyo \
