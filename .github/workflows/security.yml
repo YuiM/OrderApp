@@ -115,13 +115,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build image and prepare scan specs
+        # 仕様書はファイルのまま ZAP に渡す（リポジトリは ZAP の /zap/wrk に共有される）。
+        # URL で渡すと、仕様書を配るためのサーバーまで検査対象になり、そのサーバーの指摘で CI が失敗するため
         run: |
           docker build -t order-app:scan .
           mkdir -p scan-specs
           ruby scripts/scan-spec.rb public scan-specs/public.yaml
           ruby scripts/scan-spec.rb staff scan-specs/staff.yaml
-          python3 -m http.server 8081 --directory scan-specs >/dev/null 2>&1 &
-          sleep 1 && curl -fs http://localhost:8081/public.yaml >/dev/null
       - name: Start the app (scan mode, fresh DB)
         # 大量のリクエストで回数制限に止められないよう、スキャン専用に RATE_LIMIT_SCALE で緩める。
         # この設定は NODE_ENV=production では起動エラーになるため、NODE_ENV=scan で起動する
@@ -135,7 +135,7 @@ jobs:
       - name: "ZAP API scan 1/2: customer APIs"
         uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
         with:
-          target: http://localhost:8081/public.yaml
+          target: scan-specs/public.yaml
           format: openapi
           rules_file_name: .zap/rules.tsv
           cmd_options: -a -I -z "-config connection.timeoutInSecs=15"
@@ -161,7 +161,7 @@ jobs:
       - name: "ZAP API scan 2/2: all APIs, staff authenticated"
         uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
         with:
-          target: http://localhost:8081/staff.yaml
+          target: scan-specs/staff.yaml
           format: openapi
           rules_file_name: .zap/rules.tsv
           cmd_options: >-
