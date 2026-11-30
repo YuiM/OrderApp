@@ -116,6 +116,7 @@ NODE_ENV=production KITCHEN_KEY='推測されにくい長い文字列' npm start
 | `TRUST_PROXY` | `false` | リバースプロキシの `X-Forwarded-For` を信用する（回数制限をお客様ごとに数えるため） |
 | `SESSION_HOURS` | `12` | スタッフのログインの有効時間 |
 | `LOG_FORMAT` | 本番: `json` / 開発: `pretty` | ログの形式 |
+| `RATE_LIMIT_SCALE` | `1` | 脆弱性スキャン専用。回数制限を何倍に緩めるか（1〜1000）。本番では使用不可 |
 
 営業時間・ラストオーダー・テーブル数・税率は [server/seed.js](server/seed.js) の `SHOP` で設定します。
 
@@ -132,6 +133,12 @@ NODE_ENV=production KITCHEN_KEY='推測されにくい長い文字列' npm start
 | ブラウザの保護 | CSP、X-Frame-Options、nosniff、Referrer-Policy、Permissions-Policy、HSTS（HTTPS時）を送ります |
 | 入力チェック | 商品・オプション・数量・テーブル番号・受け取り時間・文字数をサーバーで検証します。表示時はすべてエスケープします |
 | 誤操作の防止 | 会計済みの注文は取り消せません。注文の状態は決められた順にしか変わりません |
+
+### セキュリティ検査（SAST・DAST）
+
+GitHub Actions で、Semgrep（SAST）・Trivy（コンテナ）・OWASP ZAP（DAST）を自動実行します。対象・CI を止める条件・対応期限・誤検知の扱いは [docs/security-testing.md](docs/security-testing.md) を見てください。API の仕様は [docs/openapi.yaml](docs/openapi.yaml) です。
+
+`RATE_LIMIT_SCALE` は**脆弱性スキャン専用**の設定です（回数制限を緩めます）。本番モードでは設定すると起動しません。
 
 ## 季節メニュー
 
@@ -189,7 +196,7 @@ NODE_ENV=production KITCHEN_KEY='推測されにくい長い文字列' npm start
 
 ```bash
 npm run dev      # ファイルを保存すると自動で再起動
-npm test         # テスト（43件。DBはメモリ上に作るので、実データには影響しません）
+npm test         # テスト（45件。DBはメモリ上に作るので、実データには影響しません）
 npm run check    # 構文チェック + テスト
 npm run backup   # 手動バックアップ
 npm run reset-db # DBを削除（次回起動時に初期メニューで作り直す）

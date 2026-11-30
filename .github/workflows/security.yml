@@ -1,0 +1,145 @@
+name: Security
+
+# SAST（Semgrep）・コンテナ検査（Trivy）・DAST（OWASP ZAP）
+# 運用ルールと結果の見方は docs/security-testing.md を参照
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 18 * * 0" # 毎週月曜 3:00（日本時間）：ZAP の能動スキャンを含めて実行
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # CI の中だけで使うスキャン用のキー（本番のキーではない）
+  SCAN_KITCHEN_KEY: ci-scan-only-key-0123456789
+
+jobs:
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Semgrep
+        run: pipx install semgrep==1.187.0
+      - name: Scan (results go to the Security tab)
+        run: >
+          semgrep scan --metrics=off --exclude test --exclude data
+          --config p/javascript --config p/nodejs --config p/owasp-top-ten --config p/secrets --config .semgrep/
+          --sarif --output semgrep.sarif
+      - name: Upload results
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+      - name: Gate — app rules and secrets must be clean
+        run: semgrep scan --metrics=off --exclude test --config .semgrep/ --config p/secrets --error --quiet
+
+  container:
+    name: Container scan (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t order-app:scan .
+      - name: Scan (results go to the Security tab)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: order-app:scan
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+      - name: Upload results
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+      - name: Gate — no fixable CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: order-app:scan
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  dast-baseline:
+    name: DAST baseline (OWASP ZAP, passive)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the app (production mode, throwaway DB)
+        run: |
+          docker build -t order-app:scan .
+          docker run -d --name app -p 3000:3000 \
+            -e KITCHEN_KEY="$SCAN_KITCHEN_KEY" -e SECURE_COOKIES=false -e ORDER_HOURS=off -e BACKUP_INTERVAL_HOURS=0 \
+            order-app:scan
+          for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: http://localhost:3000/
+          rules_file_name: .zap/rules.tsv
+          # -I: 警告（WARN）では失敗させず、rules.tsv で FAIL にした項目だけで失敗させる
+          cmd_options: -a -I
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: zap-baseline-report
+      - name: App logs
+        if: always()
+        run: docker logs app | tail -50
+
+  dast-api:
+    name: DAST API scan (OWASP ZAP, active)
+    # 攻撃を実際に試すため時間がかかる。週1回と手動実行のときだけ
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the app (scan mode, throwaway DB)
+        # 大量のリクエストで回数制限に止められないよう、スキャン専用に RATE_LIMIT_SCALE で緩める。
+        # この設定は NODE_ENV=production では起動エラーになるため、NODE_ENV=scan で起動する
+        run: |
+          docker build -t order-app:scan .
+          docker run -d --name app -p 3000:3000 \
+            -e NODE_ENV=scan -e KITCHEN_KEY="$SCAN_KITCHEN_KEY" -e SECURE_COOKIES=false -e ORDER_HOURS=off \
+            -e RATE_LIMIT_SCALE=100 -e BACKUP_INTERVAL_HOURS=0 \
+            order-app:scan
+          for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
+      - name: Serve the API definition
+        run: |
+          python3 -m http.server 8081 --directory docs >/dev/null 2>&1 &
+          sleep 1 && curl -fs http://localhost:8081/openapi.yaml >/dev/null
+      - name: ZAP API scan (staff APIs authenticated with X-Kitchen-Key)
+        uses: zaproxy/action-api-scan@v0.10.0
+        with:
+          target: http://localhost:8081/openapi.yaml
+          format: openapi
+          rules_file_name: .zap/rules.tsv
+          cmd_options: >-
+            -a -I
+            -z "-config connection.timeoutInSecs=15
+            -config replacer.full_list(0).description=staff-auth
+            -config replacer.full_list(0).enabled=true
+            -config replacer.full_list(0).matchtype=REQ_HEADER
+            -config replacer.full_list(0).matchstr=X-Kitchen-Key
+            -config replacer.full_list(0).regex=false
+            -config replacer.full_list(0).replacement=${{ env.SCAN_KITCHEN_KEY }}"
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: zap-api-report
+      - name: App logs
+        if: always()
+        run: docker logs app | tail -80

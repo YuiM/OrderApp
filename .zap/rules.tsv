@@ -1,0 +1,24 @@
+# OWASP ZAP のルール設定（ルールID<TAB>IGNORE/WARN/FAIL<TAB>理由）
+# FAIL: 見つかったら CI を失敗させる（今は対策済みで、後退させたくないもの）
+10010	FAIL	Cookie に HttpOnly がない：スタッフのログイン Cookie は HttpOnly 必須
+10054	FAIL	Cookie に SameSite がない：CSRF 対策として SameSite=Strict 必須
+10020	FAIL	クリックジャッキング対策のヘッダーがない：X-Frame-Options と frame-ancestors を送っている
+10021	FAIL	X-Content-Type-Options がない：nosniff を送っている
+10038	FAIL	CSP がない：すべての応答に Content-Security-Policy を送っている
+40012	FAIL	反射型XSS（能動スキャン）
+40014	FAIL	持続型XSS（能動スキャン）
+40018	FAIL	SQLインジェクション（能動スキャン）
+40024	FAIL	SQLインジェクション：SQLite（能動スキャン）
+6	FAIL	パストラバーサル（能動スキャン）
+7	FAIL	リモートファイルインクルード（能動スキャン）
+90020	FAIL	OSコマンドインジェクション（能動スキャン）
+# WARN: 報告はするが CI は止めない（受け入れ済み・要観察）
+10055	WARN	CSP の style-src 'unsafe-inline'：商品の背景色を style 属性で指定しているため受け入れ。スクリプトは 'self' のみ
+10027	WARN	コメント中の気になる語句：日本語コメントの誤検知が多い。内容は都度確認
+# IGNORE: このアプリでは該当しない（理由を必ず書く）
+10011	IGNORE	Cookie の Secure 属性：CI は HTTP で動かすため。本番（HTTPS）は SECURE_COOKIES で付与し、単体テストで確認済み
+10035	IGNORE	HSTS：CI は HTTP のため。HTTPS 時は送信し、単体テストで確認済み
+10202	IGNORE	Anti-CSRF トークンなし：HTMLフォームで状態を変えない。更新は JSON API のみで、SameSite=Strict と Origin 確認で対策済み
+10096	IGNORE	タイムスタンプの露出：注文時刻の表示はアプリの仕様
+10109	IGNORE	モダンなWebアプリの検出：情報のみ
+10049	IGNORE	キャッシュ可能なコンテンツ：情報のみ。API は no-store、静的ファイルは ETag で再検証

@@ -33,6 +33,8 @@ export function loadConfig(env = process.env) {
     // 営業時間外・ラストオーダー後の注文を断る。開発中は夜でも試せるよう既定でオフ
     hoursEnforced: bool(env.ORDER_HOURS, production),
     logFormat: env.LOG_FORMAT || (production ? "json" : "pretty"),
+    // 脆弱性スキャン（DAST）専用：回数制限を何倍に緩めるか。スキャン中に制限で止まらないようにするため。本番では使用不可
+    rateLimitScale: num(env.RATE_LIMIT_SCALE, 1),
   };
 
   const errors = [];
@@ -41,7 +43,9 @@ export function loadConfig(env = process.env) {
   if (!(cfg.backupIntervalHours >= 0)) errors.push("BACKUP_INTERVAL_HOURS は0以上で指定してください（0で自動バックアップなし）");
   if (!Number.isInteger(cfg.backupKeep) || cfg.backupKeep < 1) errors.push("BACKUP_KEEP は1以上の整数で指定してください");
   if (!["json", "pretty"].includes(cfg.logFormat)) errors.push("LOG_FORMAT は json か pretty で指定してください");
+  if (!(cfg.rateLimitScale >= 1) || cfg.rateLimitScale > 1000) errors.push("RATE_LIMIT_SCALE は1〜1000で指定してください");
   if (production) {
+    if (cfg.rateLimitScale !== 1) errors.push("RATE_LIMIT_SCALE は脆弱性スキャン専用です。本番環境では設定しないでください");
     if (cfg.usingDefaultKey) errors.push("本番環境では KITCHEN_KEY を必ず設定してください（初期値のままでは起動しません）");
     else if (cfg.kitchenKey.length < 12) errors.push("KITCHEN_KEY は12文字以上にしてください");
   }
