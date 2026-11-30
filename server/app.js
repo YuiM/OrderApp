@@ -43,12 +43,15 @@ const SESSION_COOKIE = "ts_staff";
  */
 export function createApp({
   db, kitchenKey, logger = silentLogger, clock = () => new Date(), hoursEnforced = true,
-  trustProxy = false, secureCookies = false, sessionHours = 12, limits = {},
+  trustProxy = false, secureCookies = false, sessionHours = 12, limits = {}, limitScale = 1,
 }) {
   const startedAt = Date.now();
   const headers = securityHeaders({ hsts: secureCookies });
+  const BASE_LIMITS = { ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10 };
+  // limitScale は脆弱性スキャン環境専用（本番では config.js が 1 以外を拒否する）
   const L = {
-    ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10, ...limits,
+    ...Object.fromEntries(Object.entries(BASE_LIMITS).map(([k, v]) => [k, Math.round(v * limitScale)])),
+    ...limits,
   };
   const orderIpLimiter = new RateLimiter({ limit: L.ordersPerIp, windowMs: 10 * 60_000 });
   const orderTableLimiter = new RateLimiter({ limit: L.ordersPerTable, windowMs: 10 * 60_000 });

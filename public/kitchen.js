@@ -174,7 +174,7 @@
     const ago = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
     bar.innerHTML = state.calls.map((c) => `
       <div class="call-chip ${ago(c.createdAt) >= 3 ? "late" : ""}">
-        <span class="call-what">${c.emoji} <b>${c.tableNo}番</b> ${esc(c.reasonName)}</span>
+        <span class="call-what">${esc(c.emoji)} <b>${c.tableNo}番</b> ${esc(c.reasonName)}</span>
         <span class="call-ago">${ago(c.createdAt)}分前</span>
         <button class="kbtn small go-ready" data-call="${c.id}">対応済み</button>
       </div>`).join("");
@@ -316,17 +316,17 @@
     const cur = m.shop.season;
     const byId = Object.fromEntries(m.seasons.map((s) => [s.id, s]));
     $("#seasonNow").textContent = cur.mode === "auto"
-      ? `日付から自動判定中：現在は ${cur.emoji}${cur.name}メニュー`
-      : `手動で ${cur.emoji}${cur.name}メニューに固定中（自動なら ${byId[cur.auto].emoji}${byId[cur.auto].name}）`;
+      ? `日付から自動判定中：現在は ${esc(cur.emoji)}${cur.name}メニュー`
+      : `手動で ${esc(cur.emoji)}${cur.name}メニューに固定中（自動なら ${esc(byId[cur.auto].emoji)}${byId[cur.auto].name}）`;
     $("#seasonSwitch").innerHTML = [{ id: "auto", emoji: "🗓", name: "自動" }, ...m.seasons].map((s) =>
-      `<button role="radio" aria-checked="${cur.mode === s.id}" class="${cur.mode === s.id ? "active" : ""}" data-season="${s.id}">${s.emoji} ${esc(s.name)}</button>`).join("");
-    const badges = (i) => i.seasons.map((id) => `<span class="s-badge">${byId[id].emoji}${esc(byId[id].name)}</span>`).join("");
+      `<button role="radio" aria-checked="${cur.mode === s.id}" class="${cur.mode === s.id ? "active" : ""}" data-season="${s.id}">${esc(s.emoji)} ${esc(s.name)}</button>`).join("");
+    const badges = (i) => i.seasons.map((id) => `<span class="s-badge">${esc(byId[id].emoji)}${esc(byId[id].name)}</span>`).join("");
     const out = (i) => i.seasons.length > 0 && !i.seasons.includes(cur.id);
     $("#itemsList").innerHTML = m.categories.map((c) => `
       <h3 class="cat-title">${esc(c.name)}</h3>
       ${m.items.filter((i) => i.cat === c.id).map((i) => `
         <label class="item-row ${i.soldOut ? "off" : ""} ${out(i) ? "out" : ""}">
-          <span class="em" aria-hidden="true">${i.emoji}</span>
+          <span class="em" aria-hidden="true">${esc(i.emoji)}</span>
           <span class="nm">${esc(i.name)}${badges(i)}<small>${yen(i.price)}・${i.soldOut ? "品切れ中" : "販売中"}${i.allergens.length ? `・${i.allergens.map(esc).join("/")}` : ""}</small></span>
           <span class="switch"><input type="checkbox" data-item="${i.id}" ${i.soldOut ? "" : "checked"} aria-label="${esc(i.name)}を販売"><span></span></span>
         </label>`).join("")}`).join("");
@@ -458,7 +458,7 @@
       const { season } = await api("/api/kitchen/settings", { method: "PATCH", body: JSON.stringify({ seasonMode: b.dataset.season }) });
       state.menu.shop.season = season;
       renderItems();
-      toast(season.mode === "auto" ? `季節を自動判定に戻しました（${season.emoji}${season.name}）` : `${season.emoji}${season.name}メニューに切り替えました`);
+      toast(season.mode === "auto" ? `季節を自動判定に戻しました（${esc(season.emoji)}${season.name}）` : `${esc(season.emoji)}${season.name}メニューに切り替えました`);
     } catch (err) { report(err); }
   });
 

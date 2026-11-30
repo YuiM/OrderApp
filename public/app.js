@@ -154,7 +154,7 @@
   }, true);
   const dishImg = (item, eager = false) => item.image
     ? `<img class="dish-img" src="${esc(item.image)}" alt="" width="400" height="300" ${eager ? "" : 'loading="lazy"'} decoding="async" data-emoji="${esc(item.emoji)}">`
-    : `<span class="dish-emoji">${item.emoji}</span>`;
+    : `<span class="dish-emoji">${esc(item.emoji)}</span>`;
 
   // ---------- メニュー ----------
   const TAG_CLASS = { 人気: "hot", 季節限定: "hot", 辛口: "hot", ヴィーガン: "green", ノンアル: "green" };
@@ -162,7 +162,7 @@
   function itemCard(item) {
     const n = countInCart(item.id);
     const s = season();
-    const seasonTag = isSeasonal(item) ? `<span class="tag season">${s.emoji} ${esc(t("tag.seasonOnly", { name: s.name }))}</span>` : "";
+    const seasonTag = isSeasonal(item) ? `<span class="tag season">${esc(s.emoji)} ${esc(t("tag.seasonOnly", { name: s.name }))}</span>` : "";
     const tags = seasonTag + item.tags.map((x) => `<span class="tag ${TAG_CLASS[x] || ""}">${esc(tagName(x))}</span>`).join("");
     return `
       <button class="menu-item ${item.soldOut ? "soldout" : ""}" data-item="${item.id}" ${item.soldOut ? 'aria-disabled="true"' : ""}>
@@ -236,7 +236,7 @@
 
     const s = season();
     const banner = `<button class="season-banner" data-cat="season">
-        <span class="sb-emoji" aria-hidden="true">${s.emoji}</span>
+        <span class="sb-emoji" aria-hidden="true">${esc(s.emoji)}</span>
         <span class="sb-text"><strong>${esc(s.title)}</strong><small>${esc(s.subtitle)}</small></span>
         <span class="sb-arrow" aria-hidden="true">›</span>
       </button>`;
@@ -308,7 +308,7 @@
   function setupShop() {
     const s = season();
     const sub = EN() ? D.shop.en?.subtitle || D.shop.subtitle : D.shop.subtitle;
-    TITLES.menu = [D.shop.name, `${sub} ・ ${D.shop.hours} ・ ${s.emoji}${s.name}`];
+    TITLES.menu = [D.shop.name, `${sub} ・ ${D.shop.hours} ・ ${esc(s.emoji)}${s.name}`];
     document.documentElement.style.setProperty("--season", D.shop.season.color);
     document.documentElement.dataset.season = D.shop.season.id;
     document.title = `${D.shop.name} | ${t("app.title")}`;
@@ -677,7 +677,7 @@
     $("#callTable").value = table;
     $("#callTableField").hidden = !!table && !!$("#callTable").value;
     $("#callReasons").innerHTML = D.callReasons.map((r) =>
-      `<button class="call-reason" data-reason="${r.id}"><span aria-hidden="true">${r.emoji}</span>${esc(EN() ? r.en : r.name)}</button>`).join("");
+      `<button class="call-reason" data-reason="${r.id}"><span aria-hidden="true">${esc(r.emoji)}</span>${esc(EN() ? r.en : r.name)}</button>`).join("");
     state.callOpen = true;
     showSheet("#callSheet");
   }

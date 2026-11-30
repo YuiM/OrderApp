@@ -1,0 +1,76 @@
+# このアプリ固有の Semgrep ルール（CI の security ワークフローで実行）
+# 画面は文字列で HTML を組み立てて innerHTML に入れているため、エスケープ漏れが XSS に直結する。
+rules:
+  - id: unescaped-text-in-html-template
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      お客様・スタッフ・サーバー由来の文字列（$OBJ.$PROP）を、esc() を通さずにテンプレート文字列へ埋め込んでいます。
+      HTML として表示される場合は XSS になります。esc($OBJ.$PROP) にしてください。
+      textContent・toast()・confirm() など、文字列として表示する箇所なら問題ありません（このルールは除外済み）。
+    metadata:
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation (XSS)"
+      owasp: "A03:2021 - Injection"
+      category: security
+    paths:
+      include: ["public/"]
+    patterns:
+      - pattern: |
+          `...${$OBJ.$PROP}...`
+      - metavariable-regex:
+          metavariable: $PROP
+          regex: ^(name|desc|note|customerName|message|error|reasonName|pickupTime|optionLabel|title|subtitle|pauseMessage|reason|query|image|emoji|en)$
+      # 文字列として表示する（HTMLとして解釈されない）出力先は除外
+      - pattern-not-inside: $X.textContent = ...
+      - pattern-not-inside: document.title = ...
+      - pattern-not-inside: toast(...)
+      - pattern-not-inside: confirm(...)
+      - pattern-not-inside: prompt(...)
+      - pattern-not-inside: TITLES.$K = ...
+      - pattern-not-inside: const msg = ...
+
+  - id: dangerous-html-sink
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      $SINK は使わないでください。HTML の組み立ては innerHTML + esc() に統一し、レビューとこのルールで確認できるようにします。
+    metadata:
+      cwe: "CWE-79"
+      category: security
+    paths:
+      include: ["public/"]
+    pattern-either:
+      - pattern: $EL.insertAdjacentHTML(...)
+      - pattern: $EL.outerHTML = $X
+      - pattern: document.write(...)
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: setTimeout("...", ...)
+
+  - id: sql-built-with-template
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      SQL を ${...} で組み立てています。値は必ずプレースホルダ（?）で渡してください。
+      定数しか入らないことが確かな場合だけ、理由を書いて nosemgrep を付けてください。
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+      category: security
+    paths:
+      include: ["server/", "scripts/"]
+    pattern-either:
+      - pattern: $DB.prepare(`...${$X}...`)
+      - pattern: $DB.exec(`...${$X}...`)
+
+  - id: response-without-security-headers-bypass
+    languages: [javascript]
+    severity: WARNING
+    message: >-
+      http.createServer を app.js 以外で使うと、セキュリティヘッダー・回数制限・認証を通らないサーバーができます。
+    metadata:
+      category: security
+    paths:
+      include: ["server/"]
+      exclude: ["server/app.js"]
+    pattern: http.createServer(...)

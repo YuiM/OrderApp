@@ -1,0 +1,246 @@
+openapi: 3.0.3
+info:
+  title: Trattoria Sole Mobile Order API
+  version: 1.2.0
+  description: |
+    モバイルオーダーのAPI。脆弱性スキャン（OWASP ZAP の API スキャン）でも使用します。
+    スタッフ用API（/api/kitchen/*）は、ログインCookie（ts_staff）か X-Kitchen-Key ヘッダーで認証します。
+servers:
+  - url: http://localhost:3000
+
+components:
+  securitySchemes:
+    kitchenKey:
+      type: apiKey
+      in: header
+      name: X-Kitchen-Key
+    staffCookie:
+      type: apiKey
+      in: cookie
+      name: ts_staff
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        code: { type: string, example: sold_out }
+        details: { type: object }
+    OrderLine:
+      type: object
+      required: [itemId, qty]
+      properties:
+        itemId: { type: string, example: p1 }
+        qty: { type: integer, minimum: 1, maximum: 99, example: 1 }
+        options:
+          type: object
+          additionalProperties: { type: array, items: { type: integer } }
+          example: { pizzaSize: [0] }
+    OrderRequest:
+      type: object
+      required: [mode, lines]
+      properties:
+        mode: { type: string, enum: [eatin, takeout], example: eatin }
+        tableNo: { type: integer, minimum: 1, example: 3 }
+        pickupTime: { type: string, example: "できあがり次第" }
+        customerName: { type: string, maxLength: 20, example: "山田" }
+        note: { type: string, maxLength: 200, example: "取り皿を2枚" }
+        requestId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{8,64}$'
+          example: 3f9c2a7e5b1d4c8e9a0b6d2f4e8c1a7b
+        lines: { type: array, items: { $ref: "#/components/schemas/OrderLine" } }
+    Order:
+      type: object
+      properties:
+        publicId: { type: string, format: uuid }
+        orderNo: { type: integer }
+        status: { type: string, enum: [received, cooking, ready, served, cancelled] }
+        total: { type: integer }
+        estimatedMinutes: { type: integer }
+  parameters:
+    PublicId:
+      name: publicId
+      in: path
+      required: true
+      schema: { type: string, format: uuid, example: 00000000-0000-4000-8000-000000000000 }
+    NumericId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, example: 1 }
+  responses:
+    Error:
+      description: エラー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+paths:
+  /healthz:
+    get:
+      summary: 死活監視
+      responses: { "200": { description: OK } }
+  /api/menu:
+    get:
+      summary: メニュー・店舗情報
+      responses: { "200": { description: OK } }
+  /api/orders:
+    post:
+      summary: 注文作成
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderRequest" }
+      responses:
+        "201": { description: "作成", content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "200": { description: "同じ requestId の再送（既存の注文）" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/orders/{publicId}:
+    get:
+      summary: 注文状況
+      parameters: [{ $ref: "#/components/parameters/PublicId" }]
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/orders/{publicId}/events:
+    get:
+      summary: 注文状況のリアルタイム配信（SSE）
+      parameters: [{ $ref: "#/components/parameters/PublicId" }]
+      responses: { "200": { description: text/event-stream } }
+  /api/calls:
+    post:
+      summary: スタッフ呼び出し
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tableNo, reason]
+              properties:
+                tableNo: { type: integer, example: 3 }
+                reason: { type: string, enum: [water, cutlery, order, bill, other], example: water }
+      responses:
+        "201": { description: "呼び出し" }
+        "200": { description: "同じ用件の呼び出しが未対応のまま" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/kitchen/login:
+    post:
+      summary: スタッフのログイン
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [key], properties: { key: { type: string } } }
+      responses:
+        "200": { description: "ログイン成功（Set-Cookie）" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/kitchen/logout:
+    post:
+      summary: ログアウト
+      responses: { "200": { description: OK } }
+  /api/kitchen/me:
+    get:
+      summary: ログイン中かの確認
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      responses: { "200": { description: OK }, "401": { $ref: "#/components/responses/Error" } }
+  /api/kitchen/events:
+    get:
+      summary: キッチン向けリアルタイム配信（SSE）
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      responses: { "200": { description: text/event-stream } }
+  /api/kitchen/orders:
+    get:
+      summary: 本日の注文
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [active, all] } }
+        - { name: date, in: query, schema: { type: string, example: "2026-11-30" } }
+      responses: { "200": { description: OK }, "401": { $ref: "#/components/responses/Error" } }
+  /api/kitchen/orders/{id}:
+    patch:
+      summary: 注文の状態変更
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/NumericId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { status: { type: string, enum: [received, cooking, ready, served, cancelled] } } }
+      responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
+  /api/kitchen/items/{id}:
+    patch:
+      summary: 品切れの切り替え
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, example: p1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { soldOut: { type: boolean } } }
+      responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } }
+  /api/kitchen/summary:
+    get:
+      summary: 本日の売上集計
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      responses: { "200": { description: OK } }
+  /api/kitchen/menu:
+    get:
+      summary: 全季節の全メニュー
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      responses: { "200": { description: OK } }
+  /api/kitchen/settings:
+    patch:
+      summary: 季節の切り替え
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { seasonMode: { type: string, enum: [auto, spring, summer, autumn, winter] } } }
+      responses: { "200": { description: OK }, "400": { $ref: "#/components/responses/Error" } }
+  /api/kitchen/ordering:
+    get:
+      summary: 受付状況
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      responses: { "200": { description: OK } }
+    patch:
+      summary: 受付の一時停止・再開
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { paused: { type: boolean }, message: { type: string, maxLength: 100 } } }
+      responses: { "200": { description: OK } }
+  /api/kitchen/bills:
+    get:
+      summary: 未会計の注文（テーブルごと）
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      responses: { "200": { description: OK } }
+  /api/kitchen/bills/settle:
+    post:
+      summary: 会計済みにする／取り消す
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { orderIds: { type: array, items: { type: integer } }, settled: { type: boolean } } }
+      responses: { "200": { description: OK }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" } }
+  /api/kitchen/calls:
+    get:
+      summary: 未対応のスタッフ呼び出し
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      responses: { "200": { description: OK } }
+  /api/kitchen/calls/{id}/handle:
+    post:
+      summary: 呼び出しを対応済みにする
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      parameters: [{ $ref: "#/components/parameters/NumericId" }]
+      responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" } }

@@ -9,6 +9,8 @@ export function securityHeaders({ hsts = false } = {}) {
     "X-Frame-Options": "DENY",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
+    // 画像・スクリプト・通信はすべて同じサイト内なので、他サイトの資源の読み込みを禁止しても影響がない
+    "Cross-Origin-Embedder-Policy": "require-corp",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Content-Security-Policy": [
       "default-src 'self'",

@@ -46,6 +46,7 @@ test("すべての応答にセキュリティヘッダーが付く", async (t) =
     assert.equal(r.headers.get("x-content-type-options"), "nosniff");
     assert.equal(r.headers.get("x-frame-options"), "DENY");
     assert.equal(r.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(r.headers.get("cross-origin-embedder-policy"), "require-corp");
   }
   assert.equal((await s.req("/")).headers.get("strict-transport-security"), null, "HTTPでは HSTS を送らない");
 });
@@ -283,4 +284,23 @@ test("本番環境では危険な設定のまま起動しない", () => {
   assert.deepEqual(dev.errors, []);
   assert.equal(dev.config.hoursEnforced, false, "開発中は夜でも試せる");
   assert.match(loadConfig({ PORT: "abc" }).errors.join(), /PORT/);
+});
+
+// ---------------- 脆弱性スキャン用の設定 ----------------
+test("回数制限を緩める設定は、スキャン環境でだけ使え、本番では起動を止める", () => {
+  assert.equal(loadConfig({}).config.rateLimitScale, 1, "既定は1倍（緩めない）");
+  assert.deepEqual(loadConfig({ RATE_LIMIT_SCALE: "50" }).errors, []);
+  assert.equal(loadConfig({ RATE_LIMIT_SCALE: "50" }).config.rateLimitScale, 50);
+  assert.match(loadConfig({ RATE_LIMIT_SCALE: "0.5" }).errors.join(), /1〜1000/);
+  assert.match(loadConfig({ RATE_LIMIT_SCALE: "abc" }).errors.join(), /1〜1000/);
+  const prod = loadConfig({ NODE_ENV: "production", KITCHEN_KEY: "a-long-enough-key", RATE_LIMIT_SCALE: "50" });
+  assert.match(prod.errors.join(), /本番環境では設定しないでください/);
+});
+
+test("回数制限を緩めると、その倍数まで受け付ける", async (t) => {
+  const s = await start({ limitScale: 3, limits: {} });
+  t.after(s.close);
+  // ログインの既定は10回 → 3倍で30回まで
+  for (let i = 0; i < 30; i++) assert.equal((await s.req("/api/kitchen/login", { method: "POST", body: { key: "x" } })).status, 401);
+  assert.equal((await s.req("/api/kitchen/login", { method: "POST", body: { key: "x" } })).status, 429);
 });

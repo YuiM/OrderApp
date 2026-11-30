@@ -12,6 +12,9 @@ if (errors.length) {
   for (const e of errors) logger.error("config error", { error: e });
   process.exit(1);
 }
+if (config.rateLimitScale !== 1) {
+  logger.warn(`RATE_LIMIT_SCALE=${config.rateLimitScale}：回数制限を緩めています（脆弱性スキャン専用の設定です）`);
+}
 if (config.usingDefaultKey) {
   logger.warn(`KITCHEN_KEY が未設定のため、初期キー「${DEFAULT_KITCHEN_KEY}」を使っています。お店で使う前に必ず設定してください`);
 }
@@ -28,6 +31,7 @@ const server = createApp({
   trustProxy: config.trustProxy,
   secureCookies: config.secureCookies,
   sessionHours: config.sessionHours,
+  limitScale: config.rateLimitScale,
 });
 server.keepAliveTimeout = 65_000; // ロードバランサーのアイドルタイムアウト（多くは60秒）より長くする
 server.headersTimeout = 66_000;
