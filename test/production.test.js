@@ -46,6 +46,7 @@ test("すべての応答にセキュリティヘッダーが付く", async (t) =
     assert.equal(r.headers.get("x-content-type-options"), "nosniff");
     assert.equal(r.headers.get("x-frame-options"), "DENY");
     assert.equal(r.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(r.headers.get("cross-origin-embedder-policy"), "require-corp");
   }
   assert.equal((await s.req("/")).headers.get("strict-transport-security"), null, "HTTPでは HSTS を送らない");
 });

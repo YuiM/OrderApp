@@ -106,26 +106,61 @@ jobs:
     # 攻撃を実際に試すため時間がかかる。週1回と手動実行のときだけ
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    # 2回に分けて検査する（それぞれ新しいDBのアプリで）:
+    #   1. お客様向けAPI（認証なし）… 注文・呼び出し・ログインを、実際に注文が作られる状態で検査
+    #   2. 全API（スタッフ用は X-Kitchen-Key で認証）… 1回目と分けるのは、スキャン中に ZAP が
+    #      「注文受付の一時停止」を実行し、以降の注文がすべて断られて検査が浅くなるため
+    # 仕様書は scripts/scan-spec.rb でスキャン用に加工する（実在する商品IDに絞るなど。理由は同ファイル参照）
     steps:
       - uses: actions/checkout@v4
-      - name: Start the app (scan mode, throwaway DB)
+      - name: Build image and prepare scan specs
+        run: |
+          docker build -t order-app:scan .
+          mkdir -p scan-specs
+          ruby scripts/scan-spec.rb public scan-specs/public.yaml
+          ruby scripts/scan-spec.rb staff scan-specs/staff.yaml
+          python3 -m http.server 8081 --directory scan-specs >/dev/null 2>&1 &
+          sleep 1 && curl -fs http://localhost:8081/public.yaml >/dev/null
+      - name: Start the app (scan mode, fresh DB)
         # 大量のリクエストで回数制限に止められないよう、スキャン専用に RATE_LIMIT_SCALE で緩める。
         # この設定は NODE_ENV=production では起動エラーになるため、NODE_ENV=scan で起動する
         run: |
-          docker build -t order-app:scan .
+          docker rm -f app >/dev/null 2>&1 || true
           docker run -d --name app -p 3000:3000 \
             -e NODE_ENV=scan -e KITCHEN_KEY="$SCAN_KITCHEN_KEY" -e SECURE_COOKIES=false -e ORDER_HOURS=off \
             -e RATE_LIMIT_SCALE=100 -e BACKUP_INTERVAL_HOURS=0 \
             order-app:scan
           for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
-      - name: Serve the API definition
-        run: |
-          python3 -m http.server 8081 --directory docs >/dev/null 2>&1 &
-          sleep 1 && curl -fs http://localhost:8081/openapi.yaml >/dev/null
-      - name: ZAP API scan (staff APIs authenticated with X-Kitchen-Key)
+      - name: "ZAP API scan 1/2: customer APIs"
         uses: zaproxy/action-api-scan@v0.10.0
         with:
-          target: http://localhost:8081/openapi.yaml
+          target: http://localhost:8081/public.yaml
+          format: openapi
+          rules_file_name: .zap/rules.tsv
+          cmd_options: -a -I -z "-config connection.timeoutInSecs=15"
+          allow_issue_writing: false
+          fail_action: true
+          artifact_name: zap-api-public-report
+      - name: Check that orders were really created (scan depth)
+        run: |
+          created=$(docker logs app 2>&1 | grep -c "order created" || true)
+          echo "orders created during scan: $created"
+          test "$created" -gt 50
+      - name: App logs (customer scan)
+        if: always()
+        run: docker logs app 2>&1 | grep -E "ERROR|status=5" | tail -20 || true
+      - name: Restart the app (fresh DB)
+        run: |
+          docker rm -f app >/dev/null 2>&1 || true
+          docker run -d --name app -p 3000:3000 \
+            -e NODE_ENV=scan -e KITCHEN_KEY="$SCAN_KITCHEN_KEY" -e SECURE_COOKIES=false -e ORDER_HOURS=off \
+            -e RATE_LIMIT_SCALE=100 -e BACKUP_INTERVAL_HOURS=0 \
+            order-app:scan
+          for i in $(seq 1 30); do curl -fs http://localhost:3000/healthz && break; sleep 1; done
+      - name: "ZAP API scan 2/2: all APIs, staff authenticated"
+        uses: zaproxy/action-api-scan@v0.10.0
+        with:
+          target: http://localhost:8081/staff.yaml
           format: openapi
           rules_file_name: .zap/rules.tsv
           cmd_options: >-
@@ -139,7 +174,9 @@ jobs:
             -config replacer.full_list(0).replacement=${{ env.SCAN_KITCHEN_KEY }}"
           allow_issue_writing: false
           fail_action: true
-          artifact_name: zap-api-report
-      - name: App logs
+          artifact_name: zap-api-staff-report
+      - name: No server errors during the scans
         if: always()
-        run: docker logs app | tail -80
+        run: |
+          docker logs app 2>&1 | grep -E "ERROR|status=5" | tail -20 || true
+          ! docker logs app 2>&1 | grep -q "status=5"

@@ -4,6 +4,7 @@
 10054	FAIL	Cookie に SameSite がない：CSRF 対策として SameSite=Strict 必須
 10020	FAIL	クリックジャッキング対策のヘッダーがない：X-Frame-Options と frame-ancestors を送っている
 10021	FAIL	X-Content-Type-Options がない：nosniff を送っている
+90004	FAIL	COEP がない：Cross-Origin-Embedder-Policy: require-corp を送っている
 10038	FAIL	CSP がない：すべての応答に Content-Security-Policy を送っている
 40012	FAIL	反射型XSS（能動スキャン）
 40014	FAIL	持続型XSS（能動スキャン）
@@ -22,3 +23,5 @@
 10096	IGNORE	タイムスタンプの露出：注文時刻の表示はアプリの仕様
 10109	IGNORE	モダンなWebアプリの検出：情報のみ
 10049	IGNORE	キャッシュ可能なコンテンツ：情報のみ。API は no-store、静的ファイルは ETag で再検証
+90005	IGNORE	Sec-Fetch-Dest がない：ブラウザがリクエストに付けるヘッダーで、ZAP 自身のリクエストに無いだけ。サーバー側は Origin 確認と SameSite=Strict で CSRF を防いでいる
+100001	IGNORE	API スキャンで JSON 以外が返った：対象は画面（HTML）・CSS・JS・リアルタイム配信（text/event-stream）で、JSON 以外が正しい

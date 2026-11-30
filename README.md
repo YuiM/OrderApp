@@ -91,6 +91,7 @@ NODE_ENV=production KITCHEN_KEY='推測されにくい長い文字列' npm start
 
 - 起動時と、その後24時間ごとに、自動で `data/backups/orders-日時.db` を作成します。古いものから削除し、14件を残します。
 - 手動でバックアップするには `npm run backup` を実行します。サーバーの稼働中でも安全に実行できます。
+  Docker で動かしている場合は、`docker compose exec app node scripts/backup.js` を実行します（イメージには npm を入れていないため）。
 - 復元するときは、サーバーを止めてからバックアップファイルを `data/orders.db` にコピーします。
 - バックアップは同じディスク上に作られます。ディスクの故障に備えて、定期的に別の場所（クラウドストレージなど）にもコピーしてください。
 

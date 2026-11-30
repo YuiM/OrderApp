@@ -43,11 +43,26 @@
 - **Trivy**：修正版がないものは表示しない設定です（`ignore-unfixed`）。受け入れる場合は `.trivyignore` に CVE 番号と理由を書きます。
 - 除外の追加は、必ずPRのレビューで確認します。
 
-## 実施済みの検査結果（2026-11-30）
+## 実施済みの検査結果（2026-11-30、手元の Docker で実行）
 
-- Semgrep の公開ルール（JavaScript・Node.js・OWASP Top 10・秘密情報）と自作ルール：**アプリのコードに指摘なし**
-- 自作ルールの初回実行で、絵文字を `esc()` を通さずにHTMLへ埋め込んでいた箇所が見つかり、修正しました（データはサーバー側のメニューなので危険度は低いものの、データが改ざんされた場合に XSS になり得るため）
-- 残っている指摘：GitHub Actions を SHA で固定していない（13件）。判断待ち（下記）
+| 検査 | 結果 | 対応 |
+| --- | --- | --- |
+| Semgrep（公開ルール＋自作ルール） | アプリのコードに指摘なし | 初回に、絵文字をエスケープせずにHTMLへ埋め込んでいた8箇所を検出して修正済み |
+| Trivy（Docker イメージ） | 初回：HIGH 6件 → 対応後：HIGH・CRITICAL 0件（Alpine の MEDIUM 7・LOW 4 は報告のみ） | HIGH はすべて、元イメージに同梱の npm 内部のライブラリ（undici・brace-expansion）。アプリは npm を使わないため、npm・yarn・corepack をイメージから削除 |
+| ZAP ベースライン（本番モード） | FAIL 0・WARN 1（受け入れ済みの CSP `unsafe-inline`）・PASS 67 | 初回の指摘を受けて Cross-Origin-Embedder-Policy ヘッダーを追加 |
+| ZAP API スキャン 1/2（お客様向け） | FAIL 0・サーバーエラー 0。注文625件を実際に作成、攻撃を含む804件は入力チェックで拒否 | — |
+| ZAP API スキャン 2/2（全API・スタッフ認証あり） | FAIL 0・サーバーエラー 0 | — |
+| 保存型XSSの確認（ブラウザ） | ZAP が保存した攻撃文字列（`<scrIpt>alert(1)</scRipt>`、`<svg onload=alert(1)>` など191件）を含む625件をキッチン画面に表示 → スクリプトの実行 0件、要素の埋め込み 0件、文字として表示 | — |
+
+### スキャンを「浅く」しないための工夫
+
+初回の API スキャンは FAIL 0 でしたが、ログを確認すると**注文が1件も作られていない**ことが分かりました。原因と対策は次のとおりです。
+
+1. **ZAP が「注文受付の一時停止」API を実行し、以降の注文がすべて断られていた** → お客様向けAPIと全APIの2回に分け、それぞれ新しいDBのアプリで検査
+2. **ZAP は仕様書の例（example）を使わず値を自作するため、商品IDが存在せず、すべて入力チェックで弾かれていた** → [scripts/scan-spec.rb](../scripts/scan-spec.rb) で、スキャン用に商品IDやテーブル番号を実在する値に絞る
+3. **ZAP が同じ requestId を使い回し、二重注文防止で既存の注文が返っていた** → スキャン用の仕様書では requestId を外す
+
+CI でも、スキャン中に注文が50件以上作られたか（検査の深さ）と、サーバーエラーが0件かを自動で確認します。**「FAIL 0」だけで安心せず、攻撃が奥まで届いたかを確かめる**ことが重要です。
 
 ## 判断が必要な事項
 
@@ -64,4 +79,9 @@ brew install semgrep
 semgrep scan --config .semgrep/ --config p/javascript --config p/nodejs --config p/owasp-top-ten --config p/secrets --exclude test .
 ```
 
-ZAP と Trivy は Docker が必要です。Docker がない環境では CI の結果を見てください。
+ZAP と Trivy は Docker が必要です（Mac では `brew install colima docker && colima start` で使えます）。
+
+```bash
+docker build -t order-app:scan .
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy image --severity HIGH,CRITICAL order-app:scan
+```

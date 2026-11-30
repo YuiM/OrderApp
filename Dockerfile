@@ -6,7 +6,13 @@ ENV NODE_ENV=production \
     TZ=Asia/Tokyo \
     PORT=3000 \
     DATA_DIR=/data
-RUN apk add --no-cache tzdata
+RUN apk add --no-cache tzdata \
+ # 実行時は node だけを使う。npm・yarn・corepack は使わないため削除し、
+ # それらに含まれるライブラリの脆弱性（Trivy の検出対象）と攻撃面を減らす。
+ # コンテナ内でバックアップを取るときは node scripts/backup.js を直接実行する
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 WORKDIR /app
 COPY package.json ./
