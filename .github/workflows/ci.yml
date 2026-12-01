@@ -14,7 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: ["22", "24"]
+        # 22: 対応する最も古い版（package.json の engines）
+        # 24: 開発でよく使う版
+        # 26: 本番（Docker イメージ node:26-alpine）と同じ版。元イメージを上げたら、ここにも追加する
+        node: ["22", "24", "26"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
