@@ -132,6 +132,8 @@ test("キッチンで注文受付を一時停止・再開できる", async (t) =
   r = await s.req("/api/orders", { method: "POST", body: order() });
   assert.equal(r.status, 409);
   assert.match(r.body.error, /混雑/);
+  // お客様の画面が古い情報を持っていても、キッチンのお知らせ文をそのまま出せるように返す
+  assert.equal(r.body.details.message, "厨房が混雑中です");
 
   await s.req("/api/kitchen/ordering", { method: "PATCH", body: { paused: false }, headers: staff });
   assert.equal((await s.req("/api/orders", { method: "POST", body: order() })).status, 201);

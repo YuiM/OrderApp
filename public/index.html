@@ -37,7 +37,8 @@
 
     <!-- メニュー画面 -->
     <main class="view" id="menuView">
-      <section class="mode-switch" role="tablist" data-i18n-aria="mode.label" aria-label="受け取り方法">
+      <p class="table-banner" id="tableBanner" hidden></p>
+      <section class="mode-switch" id="modeSwitch" role="tablist" data-i18n-aria="mode.label" aria-label="受け取り方法">
         <button class="mode-btn active" data-mode="eatin" role="tab" data-i18n="mode.eatin">🍽 店内飲食</button>
         <button class="mode-btn" data-mode="takeout" role="tab" data-i18n="mode.takeout">🛍 テイクアウト</button>
       </section>
@@ -71,6 +72,7 @@
 
     <!-- カート画面 -->
     <main class="view" id="cartView" hidden>
+      <div class="notice" id="cartOrderingNotice" role="status" hidden></div>
       <div id="cartList" class="cart-list"></div>
       <div id="cartEmpty" class="empty" hidden>
         <div class="empty-icon">🛒</div>
@@ -88,6 +90,7 @@
         <label class="field" id="tableField">
           <span data-i18n="form.table">テーブル番号</span>
           <select id="tableSelect"></select>
+          <strong class="table-fixed" id="tableFixed" hidden></strong>
         </label>
         <label class="field" id="timeField" hidden>
           <span data-i18n="form.pickup">受け取り時間</span>
