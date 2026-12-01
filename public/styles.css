@@ -77,6 +77,13 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .mode-btn { padding: 9px 0; border-radius: 9px; font-weight: 600; font-size: 14px; color: var(--muted); transition: .2s; }
 .mode-btn.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 
+/* 卓上QRコードから来たお客様：テーブル番号を固定表示 */
+.table-banner {
+  margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--surface);
+  border: 1px solid var(--line); font-weight: 700; font-size: 15px; text-align: center;
+}
+.table-fixed { display: block; padding: 11px 0 2px; font-size: 17px; }
+
 /* Search */
 .search-wrap {
   display: flex; align-items: center; gap: 8px; margin-top: 12px;

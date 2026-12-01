@@ -186,7 +186,11 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
   if (!isPlainObject(input)) throw new HttpError(400, "リクエスト形式が不正です");
 
   const ordering = getOrdering(db, now, { hoursEnforced });
-  if (!ordering.open) throw new HttpError(409, ordering.message, "ordering_closed", { reason: ordering.reason });
+  if (!ordering.open) throw new HttpError(409, ordering.message, "ordering_closed", {
+    reason: ordering.reason,
+    // 一時停止中は、キッチンが入力したお知らせ文もそのまま返す（クライアントの手元の情報は古いことがあるため）
+    ...(ordering.reason === "paused" ? { message: ordering.message } : {}),
+  });
 
   const mode = input.mode;
   if (mode !== "eatin" && mode !== "takeout") throw new HttpError(400, "受け取り方法が不正です");

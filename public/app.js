@@ -62,14 +62,15 @@
   /** サーバーのエラーを、表示中の言語の文言にする */
   function errorText(body, status) {
     const item = body.details?.itemId ? nm(itemById[body.details.itemId]) : "";
-    if (body.code === "ordering_closed") return closedText(body.details?.reason);
+    if (body.code === "ordering_closed") return closedText(body.details?.reason, body.details?.message);
     if (body.code && window.I18N[lang][`err.${body.code}`]) return t(`err.${body.code}`, { item });
     if (!EN() && body.error) return body.error;
     return status ? t("err.generic") : t("net.failed");
   }
-  function closedText(reason) {
+  function closedText(reason, message) {
     const o = D?.shop.ordering;
-    if (reason === "paused" && !EN() && o?.pauseMessage) return o.pauseMessage;
+    const custom = message || o?.pauseMessage;
+    if (reason === "paused" && !EN() && custom) return custom;
     return t(`closed.${reason}`, { open: o?.openTime ?? "", last: o?.lastOrder ?? "" });
   }
 
@@ -219,6 +220,38 @@
       .join("");
   }
 
+  // ---------- 検索 ----------
+  // 全角/半角・大文字/小文字・カタカナ/ひらがな・アクセント記号・区切り記号の違いを無視する
+  const normalize = (str) => String(str ?? "").normalize("NFKC").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\s・･\-‐－()（）「」]/g, "");
+  // よくある言い換え（検索語 → 一緒に探す語）
+  const SYNONYM_LIST = {
+    ピザ: ["ピッツァ", "pizza"], pizza: ["ピッツァ"],
+    ビール: ["beer"], beer: ["ビール"],
+    ワイン: ["wine"], wine: ["ワイン"],
+    コーヒー: ["エスプレッソ", "カフェ", "coffee", "espresso"], coffee: ["エスプレッソ", "カフェ", "espresso"],
+    からい: ["辛", "spicy"], 辛い: ["辛", "spicy"], spicy: ["辛"], hot: ["辛", "ホット"],
+    あまい: ["ドルチェ", "dessert"], 甘い: ["ドルチェ", "dessert"], sweet: ["ドルチェ", "dessert"],
+    スイーツ: ["ドルチェ", "dessert"], デザート: ["ドルチェ", "dessert"], dessert: ["ドルチェ"],
+    サラダ: ["salad"], salad: ["サラダ"], ステーキ: ["steak"], steak: ["ステーキ"],
+    ソフトドリンク: ["ノンアル", "non-alcoholic"], ベジタリアン: ["ヴィーガン", "vegan"], vegan: ["ヴィーガン"],
+  };
+  const SYNONYMS = Object.fromEntries(Object.entries(SYNONYM_LIST).map(([k, v]) => [normalize(k), v.map(normalize)]));
+  const searchText = (i) => normalize([i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags,
+    ...i.tags.map((x) => D.i18n?.en.tags[x]), D.categories.find((c) => c.id === i.cat)?.name,
+    D.categories.find((c) => c.id === i.cat)?.en].join(" "));
+  function matchesQuery(item, query) {
+    const text = searchText(item);
+    // 空白区切りの語はすべて含む（AND）
+    return query.split(/\s+/).filter(Boolean).every((word) => {
+      const w = normalize(word);
+      const alts = [w, ...(SYNONYMS[w] || [])];
+      return alts.some((a) => a && text.includes(a));
+    });
+  }
+
   function renderMenu() {
     if (!D) return;
     const q = state.query.trim().toLowerCase();
@@ -226,8 +259,8 @@
     $("#categoryTabs").hidden = !!q;
 
     if (q) {
-      // 日本語・英語のどちらでも検索できる
-      const hits = visibleItems().filter((i) => [i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags].join(" ").toLowerCase().includes(q));
+      // 日本語・英語のどちらでも、表記ゆれ（ピザ/ピッツァ、ひらがな、半角、アクセント記号）も検索できる
+      const hits = visibleItems().filter((i) => matchesQuery(i, q));
       list.innerHTML = hits.length
         ? `<h2 class="cat-heading">${esc(t("search.result", { n: hits.length }))}</h2><div class="menu-grid">${hits.map(itemCard).join("")}</div>`
         : `<p class="no-result">${esc(t("search.none", { q: state.query }))}</p>`;
@@ -275,17 +308,24 @@
   }
 
   let lastMenuJson = "";
-  async function loadMenu({ quiet = false } = {}) {
+  /** メニューを再取得する。売り切れでカートから外した商品の名前は state.dropped に残す */
+  async function loadMenu({ quiet = false, dropToast = true } = {}) {
     try {
       const fresh = await api("/api/menu");
       const json = JSON.stringify(fresh);
       if (quiet && json === lastMenuJson) return true; // 変化なし：画面はそのまま
       lastMenuJson = json;
       D = fresh;
+      const oldItems = itemById;
       itemById = Object.fromEntries(D.items.map((i) => [i.id, i]));
-      const before = state.cart.length;
-      state.cart = state.cart.filter((c) => itemById[c.id] && !itemById[c.id].soldOut);
-      if (state.cart.length !== before) { save(); toast(t("cart.droppedSoldOut")); }
+      const gone = state.cart.filter((c) => !itemById[c.id] || itemById[c.id].soldOut);
+      // 外す前の名前（メニューから消えた商品は、手元に残っている名前を使う）
+      state.dropped = [...new Set(gone.map((c) => nm(itemById[c.id] || oldItems[c.id]) || c.id))];
+      if (gone.length) {
+        state.cart = state.cart.filter((c) => !gone.includes(c));
+        save();
+        if (dropToast) toast(t("cart.droppedSoldOut", { items: state.dropped.join(EN() ? ", " : "」「") }));
+      }
       setupShop();
       renderTabs();
       renderAllergenFilter();
@@ -305,6 +345,24 @@
   }
 
   const tableFromUrl = () => params.get("table") || "";
+  /** 卓上QRコード（?table=5）で来た場合の有効なテーブル番号。無いか範囲外なら "" */
+  const qrTable = () => {
+    const n = Number(tableFromUrl());
+    return Number.isInteger(n) && n >= 1 && (!D || n <= D.shop.tables) ? String(n) : "";
+  };
+  function renderTableLock() {
+    const n = D ? qrTable() : "";
+    // テーブルが決まっているお客様には、店内/テイクアウトの切り替えと、テーブルの選択欄を出さない
+    $("#tableBanner").hidden = !n;
+    $("#modeSwitch").hidden = !!n;
+    $("#tableSelect").hidden = !!n;
+    $("#tableFixed").hidden = !n;
+    if (n) {
+      $("#tableBanner").textContent = t("table.banner", { n });
+      $("#tableFixed").textContent = `${t("form.tableN", { n })} ${t("table.fixedNote")}`;
+      $("#tableSelect").value = n;
+    }
+  }
   function setupShop() {
     const s = season();
     const sub = EN() ? D.shop.en?.subtitle || D.shop.subtitle : D.shop.subtitle;
@@ -318,6 +376,7 @@
         Array.from({ length: D.shop.tables }, (_, i) => `<option value="${i + 1}">${esc(t("form.tableN", { n: i + 1 }))}</option>`).join("");
       if (+prev >= 1 && +prev <= D.shop.tables) sel.value = prev;
     }
+    renderTableLock();
     if (state.view === "menu") { $("#headerTitle").textContent = TITLES.menu[0]; $("#headerSub").textContent = TITLES.menu[1]; $("#headerSub").hidden = false; }
   }
 
@@ -529,7 +588,7 @@
   async function placeOrder() {
     if (!state.cart.length || state.submitting) return;
     const eatin = state.mode === "eatin";
-    const tableNo = $("#tableSelect").value;
+    const tableNo = qrTable() || $("#tableSelect").value;
     if (eatin && !tableNo) { toast(t("table.required")); $("#tableSelect").focus(); return; }
 
     state.submitting = true;
@@ -556,8 +615,12 @@
       vibrate([20, 40, 20]);
       openOrder(order);
     } catch (e) {
-      toast(e.message);
-      if (e.status === 409) await loadMenu();
+      if (e.status !== 409) { toast(e.message); return; }
+      // 売り切れ・受付停止など：最新のメニューに更新し、何が起きたかを1つのメッセージで伝える
+      await loadMenu({ dropToast: false });
+      toast(state.dropped?.length
+        ? t("cart.droppedRetry", { items: state.dropped.join(EN() ? ", " : "」「") })
+        : e.message);
     } finally {
       state.submitting = false;
       renderBottomBar();
@@ -667,7 +730,7 @@
   }
 
   // ---------- スタッフ呼び出し ----------
-  const currentTable = () => (state.mode === "eatin" ? $("#tableSelect").value || state.table || tableFromUrl() : "");
+  const currentTable = () => (state.mode === "eatin" ? qrTable() || $("#tableSelect").value || state.table || "" : "");
   function renderCallBtn() {
     // 店内飲食で、テーブルが分かっているときに表示（QRコードの ?table= か、選択済み）
     $("#callBtn").hidden = !D || state.mode !== "eatin" || !currentTable();
@@ -750,9 +813,11 @@
 
   function renderOrdering() {
     const o = D?.shop.ordering;
-    const box = $("#orderingNotice");
-    box.hidden = !o || o.open;
-    if (o && !o.open) box.textContent = `${o.reason === "paused" ? "⏸" : "🕘"} ${closedText(o.reason)}`;
+    // メニュー画面とカート画面の両方に出す（カートで「注文する」が押せない理由が分かるように）
+    for (const box of [$("#orderingNotice"), $("#cartOrderingNotice")]) {
+      box.hidden = !o || o.open;
+      if (o && !o.open) box.textContent = `${o.reason === "paused" ? "⏸" : "🕘"} ${closedText(o.reason)}`;
+    }
   }
 
   function renderAll() {
@@ -770,7 +835,8 @@
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    // 長い文は読み終わるまで表示する（最大7秒）
+    toastTimer = setTimeout(() => el.classList.remove("show"), Math.min(7000, 2600 + String(msg).length * 60));
   }
 
   // ---------- イベント ----------
@@ -859,7 +925,9 @@
     // スリープ復帰時と1分ごとに、売り切れ・受付状況・混雑を最新化（変化があったときだけ再描画）
     const refresh = () => { if (!document.hidden && !state.sheet && !state.callOpen && (state.view === "menu" || state.view === "cart")) loadMenu({ quiet: true }); };
     document.addEventListener("visibilitychange", refresh);
-    setInterval(refresh, 60_000);
+    // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
+    let ticks = 0;
+    setInterval(() => { ticks++; if ((D && !D.shop.ordering.open) || ticks % 4 === 0) refresh(); }, 15_000);
 
     $("#allergenBtn").addEventListener("click", () => {
       const panel = $("#allergenPanel");
@@ -879,7 +947,7 @@
 
   // ---------- 初期化 ----------
   function init() {
-    if (tableFromUrl()) state.mode = "eatin"; // 卓上QRコード：?table=5
+    if (tableFromUrl()) { state.mode = "eatin"; save(); } // 卓上QRコード：?table=5
     $$(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
     applyStatic();
     bind();
