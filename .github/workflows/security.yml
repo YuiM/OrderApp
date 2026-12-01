@@ -26,7 +26,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Semgrep
         run: pipx install semgrep==1.187.0
       - name: Scan (results go to the Security tab)
@@ -50,7 +50,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image
         run: docker build -t order-app:scan .
       - name: Scan (results go to the Security tab)
@@ -80,7 +80,7 @@ jobs:
     name: DAST baseline (OWASP ZAP, passive)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Start the app (production mode, throwaway DB)
         run: |
           docker build -t order-app:scan .
@@ -113,7 +113,7 @@ jobs:
     #      「注文受付の一時停止」を実行し、以降の注文がすべて断られて検査が浅くなるため
     # 仕様書は scripts/scan-spec.rb でスキャン用に加工する（実在する商品IDに絞るなど。理由は同ファイル参照）
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image and prepare scan specs
         # 仕様書はファイルのまま ZAP に渡す（リポジトリは ZAP の /zap/wrk に共有される）。
         # URL で渡すと、仕様書を配るためのサーバーまで検査対象になり、そのサーバーの指摘で CI が失敗するため
