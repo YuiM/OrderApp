@@ -213,14 +213,35 @@ server/
   app.js         HTTPサーバー、API、認証、回数制限、リアルタイム通知（SSE）、静的ファイル配信
   service.js     メニュー・注文・会計・受付状況・セッションの処理
   db.js          テーブル定義と自動移行
-  seed.js        店舗設定・初期メニュー・アレルギー情報
+  seed.js        店舗設定・初期メニュー・アレルギー情報・スタッフ呼び出しの用件
+  content-en.js  メニューの英語表記
   config.js      環境変数の読み込みと検証
   http-utils.js  セキュリティヘッダー、回数制限、圧縮
   logger.js      構造化ログ
   backup.js      バックアップ
-public/          お客様画面（index）・キッチン画面（kitchen）・PWA設定
-test/            api.test.js（注文・季節・負荷）、production.test.js（セキュリティ・運用）
-scripts/         backup.js
+public/
+  index.html, app.js, styles.css   お客様画面
+  i18n.js                          お客様画面の文言（日本語・英語）
+  kitchen.html, kitchen.js, kitchen.css   キッチン画面
+  manifest.webmanifest, icon.svg   PWA設定
+  images/dishes/                   料理のイラスト（SVG）
+  images/photos/                   料理の写真（置くとイラストより優先）
+test/
+  api.test.js         注文・季節・負荷
+  production.test.js  セキュリティ・運用
+  insights.test.js    料理画像・英語表記・できあがり目安・スタッフ呼び出し
+scripts/
+  backup.js             手動バックアップ（npm run backup）
+  make-illustrations.js 料理のイラストを作る（npm run images:illustrations）
+  generate-photos.js    画像生成AIで料理の写真を作る（npm run images:photos、APIキーが必要）
+  scan-spec.rb          ZAP の API スキャン用に docs/openapi.yaml を加工する（CI で使用）
+docs/
+  openapi.yaml          API の仕様
+  security-testing.md   セキュリティ検査（SAST・DAST）の説明
+  research.md           国内外のモバイルオーダーの調査と改善点
+.github/workflows/      CI（ci.yml）とセキュリティ検査（security.yml）
+.semgrep/, .zap/        Semgrep の自作ルールと ZAP の判定ルール
+CLAUDE.md               Claude Code 向けのプロジェクトのルールと作業手順
 ```
 
 ## API
