@@ -165,8 +165,10 @@
     const s = season();
     const seasonTag = isSeasonal(item) ? `<span class="tag season">${esc(s.emoji)} ${esc(t("tag.seasonOnly", { name: s.name }))}</span>` : "";
     const tags = seasonTag + item.tags.map((x) => `<span class="tag ${TAG_CLASS[x] || ""}">${esc(tagName(x))}</span>`).join("");
-    return `
-      <button class="menu-item ${item.soldOut ? "soldout" : ""}" data-item="${item.id}" ${item.soldOut ? 'aria-disabled="true"' : ""}>
+    // オプションのない料理は、カードの「＋」1回でカートに入る（詳細はカードを押すと開く）
+    const quick = !item.soldOut && item.options.length === 0;
+    const card = `
+      <button class="menu-item ${item.soldOut ? "soldout" : ""} ${quick ? "has-quick" : ""}" data-item="${item.id}" ${item.soldOut ? 'aria-disabled="true"' : ""}>
         <div class="thumb" style="background:${item.color}">${dishImg(item)}${item.soldOut ? `<span class="soldout-label">${t("soldout")}</span>` : ""}</div>
         <div class="item-info">
           ${tags ? `<div class="tags">${tags}</div>` : ""}
@@ -174,10 +176,13 @@
           <div class="item-desc">${esc(ds(item))}</div>
           <div class="item-bottom">
             <span class="price">${yen(item.price)}<small>${t("price.taxIn")}</small></span>
-            ${item.soldOut ? "" : n ? `<span class="in-cart-count">×${n}</span>` : `<span class="add-circle" aria-hidden="true">＋</span>`}
+            ${item.soldOut ? "" : n ? `<span class="in-cart-count">×${n}</span>` : quick ? "" : `<span class="add-circle" aria-hidden="true">＋</span>`}
           </div>
         </div>
       </button>`;
+    if (!quick) return card;
+    return `<div class="menu-cell">${card}
+      <button class="add-circle quick-add" data-quick="${item.id}" aria-label="${esc(t("quick.add", { name: nm(item) }))}">＋</button></div>`;
   }
 
   const visible = (item) => !item.allergens?.some((a) => state.excludeAllergens.includes(a));
@@ -381,12 +386,25 @@
   }
 
   // ---------- 商品詳細シート ----------
+  /** そのオプションに含まれる、お客様が除外中のアレルギー */
+  const blockedBy = (g, i) => (D.optionGroups[g].choices[i].allergens || []).filter((a) => state.excludeAllergens.includes(a));
+  /** カートの1行（料理＋選んだオプション）に含まれる、除外中のアレルギー */
+  function excludedIn(item, opts) {
+    const all = new Set(item.allergens);
+    for (const g of item.options) for (const i of opts[g] || []) for (const a of D.optionGroups[g].choices[i].allergens || []) all.add(a);
+    return [...all].filter((a) => state.excludeAllergens.includes(a));
+  }
   function defaultSel(item) {
     const sel = {};
     for (const g of item.options) {
       const grp = D.optionGroups[g];
       const d = grp.choices.findIndex((c) => c.default);
       sel[g] = new Set(grp.type === "single" && d >= 0 ? [d] : []);
+      // 既定の選択肢が除外中のアレルギーを含むなら、含まない最初の選択肢にする
+      if (grp.type === "single" && d >= 0 && blockedBy(g, d).length) {
+        const alt = grp.choices.findIndex((_, j) => !blockedBy(g, j).length);
+        sel[g] = new Set(alt >= 0 ? [alt] : []);
+      }
     }
     return sel;
   }
@@ -410,13 +428,19 @@
       return `<div class="opt-group">
         <div class="opt-head"><h3>${esc(grpName(g))}</h3>
           <span class="opt-badge ${grp.required ? "req" : ""}">${t(grp.required ? "opt.required" : multi ? "opt.multi" : "opt.optional")}</span></div>
-        <div class="opt-list">${grp.choices.map((c, i) => `
-          <label class="opt ${multi ? "multi" : ""}">
-            <input type="${multi ? "checkbox" : "radio"}" name="opt-${g}" data-group="${g}" value="${i}" ${sel[g].has(i) ? "checked" : ""}>
+        <div class="opt-list">${grp.choices.map((c, i) => {
+          // 除外中のアレルギーを含む選択肢は選べなくし、理由を書く
+          const blocked = blockedBy(g, i);
+          const note = blocked.length ? t("allergen.blockedOpt", { list: blocked.map(alName).join(EN() ? ", " : "・") })
+            : c.allergens?.length ? t("allergen.contains", { list: c.allergens.map(alName).join(EN() ? ", " : "・") }) : "";
+          return `
+          <label class="opt ${multi ? "multi" : ""} ${blocked.length ? "blocked" : ""}">
+            <input type="${multi ? "checkbox" : "radio"}" name="opt-${g}" data-group="${g}" value="${i}" ${sel[g].has(i) ? "checked" : ""} ${blocked.length ? "disabled" : ""}>
             <span class="mark"></span>
-            <span class="opt-name">${esc(choiceName(g, i))}${c.allergens?.length ? `<small class="opt-al">（${esc(t("allergen.contains", { list: c.allergens.map(alName).join(EN() ? ", " : "・") }))}）</small>` : ""}</span>
+            <span class="opt-name">${esc(choiceName(g, i))}${note ? `<small class="opt-al">${EN() ? ` (${esc(note)})` : `（${esc(note)}）`}</small>` : ""}</span>
             <span class="opt-price">${c.price ? "+" + yen(c.price) : ""}</span>
-          </label>`).join("")}</div></div>`;
+          </label>`;
+        }).join("")}</div></div>`;
     }).join("");
 
     updateSheet();
@@ -536,11 +560,14 @@
     $("#cartList").innerHTML = state.cart.map((c, idx) => {
       const item = itemById[c.id];
       const label = optionLabel(item, c.opts);
+      // 除外中のアレルギーを含む行（フィルターを付ける前に入れた、履歴から再注文した など）に注意を出す
+      const warn = excludedIn(item, c.opts);
       return `<div class="card cart-item">
         <div class="thumb" style="background:${item.color}">${dishImg(item)}</div>
         <div class="item-info">
           <div class="item-name">${esc(nm(item))}</div>
           ${label ? `<div class="cart-opts">${esc(label)}</div>` : ""}
+          ${warn.length ? `<div class="cart-warn" role="note">${esc(t("cart.allergenWarn", { list: warn.map(alName).join(EN() ? ", " : "・") }))}</div>` : ""}
           <button class="remove-btn" data-remove="${idx}" style="align-self:flex-start">${esc(t("cart.remove"))}</button>
           <div class="cart-row">
             <span class="price">${yen(lineTotal(c))}</span>
@@ -731,14 +758,34 @@
 
   // ---------- スタッフ呼び出し ----------
   const currentTable = () => (state.mode === "eatin" ? qrTable() || $("#tableSelect").value || state.table || "" : "");
+  // 呼んだことを画面を移っても分かるように、15分間は「呼び出し済み（N分前）」と出す
+  const CALL_SHOW_MS = 15 * 60_000;
+  function lastCall() {
+    const c = store.get("ts_call", null);
+    return c && String(c.table) === String(currentTable()) && Date.now() - c.at < CALL_SHOW_MS ? c : null;
+  }
+  const callWhen = (c) => {
+    const min = Math.floor((Date.now() - c.at) / 60_000);
+    return min < 1 ? t("call.justNow") : t("call.minAgo", { n: min });
+  };
   function renderCallBtn() {
     // 店内飲食で、テーブルが分かっているときに表示（QRコードの ?table= か、選択済み）
-    $("#callBtn").hidden = !D || state.mode !== "eatin" || !currentTable();
+    const btn = $("#callBtn");
+    btn.hidden = !D || state.mode !== "eatin" || !currentTable();
+    const c = D ? lastCall() : null;
+    btn.classList.toggle("called", !!c);
+    btn.querySelector("[aria-hidden]").textContent = c ? "📣" : "🙋";
+    const label = c ? t("call.status", { when: callWhen(c) }) : t("nav.call");
+    btn.querySelector(".call-label").textContent = label;
+    btn.setAttribute("aria-label", label);
   }
   function openCall() {
     const table = currentTable();
     $("#callTable").value = table;
     $("#callTableField").hidden = !!table && !!$("#callTable").value;
+    const c = lastCall();
+    $("#callPending").hidden = !c;
+    if (c) $("#callPending").textContent = t("call.pendingNote", { when: callWhen(c) });
     $("#callReasons").innerHTML = D.callReasons.map((r) =>
       `<button class="call-reason" data-reason="${r.id}"><span aria-hidden="true">${esc(r.emoji)}</span>${esc(EN() ? r.en : r.name)}</button>`).join("");
     state.callOpen = true;
@@ -752,9 +799,12 @@
       const res = await fetch("/api/calls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tableNo, reason }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw Object.assign(new Error(errorText(body, res.status)), { status: res.status });
+      // 新しく呼んだときだけ時刻を残す（「すでに呼んでいます」のときは最初に呼んだ時刻のまま）
+      if (res.status === 201 || !lastCall()) store.set("ts_call", { table: tableNo, at: Date.now() });
       closeSheet();
       vibrate(20);
       toast(t(res.status === 201 ? "call.sent" : "call.again"));
+      renderCallBtn();
     } catch (e) {
       toast(e.status ? e.message : t("net.failed"));
       btn.disabled = false;
@@ -927,7 +977,7 @@
     document.addEventListener("visibilitychange", refresh);
     // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
     let ticks = 0;
-    setInterval(() => { ticks++; if ((D && !D.shop.ordering.open) || ticks % 4 === 0) refresh(); }, 15_000);
+    setInterval(() => { ticks++; renderCallBtn(); if ((D && !D.shop.ordering.open) || ticks % 4 === 0) refresh(); }, 15_000);
 
     $("#allergenBtn").addEventListener("click", () => {
       const panel = $("#allergenPanel");

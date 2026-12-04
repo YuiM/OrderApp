@@ -149,6 +149,14 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
   background: var(--primary-soft); color: var(--primary); font-weight: 700;
   display: grid; place-items: center; font-size: 14px;
 }
+/* オプションのない料理：カードの「＋」でそのまま追加 */
+.menu-cell { position: relative; }
+.menu-item.has-quick .item-bottom { padding-right: 52px; min-height: 44px; }
+.quick-add {
+  position: absolute; right: 10px; bottom: 10px; width: 44px; height: 44px; font-size: 24px;
+  box-shadow: var(--shadow);
+}
+.quick-add:active { transform: scale(.92); }
 .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 2px; }
 .tag { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--primary-soft); color: var(--primary); }
 .tag.hot { background: #fde8de; color: #c4502a; }
@@ -216,6 +224,9 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .sheet-meta { display: flex; gap: 12px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--muted); }
 .sheet-meta .price { color: var(--text); font-size: 18px; }
 .opt-group { margin-top: 18px; }
+.opt.blocked { opacity: .5; cursor: not-allowed; }
+.opt.blocked .opt-al { color: var(--danger); font-weight: 700; }
+.cart-warn { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--danger); }
 .opt-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .opt-head h3 { font-size: 15px; margin: 0; }
 .opt-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--line); color: var(--muted); }
@@ -405,6 +416,8 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
   border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 13px;
 }
 .call-btn:active { transform: scale(.97); }
+.call-btn.called { background: var(--accent); color: #fff; }
+.call-pending { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--text); font-size: 14px; font-weight: 600; }
 @media (max-width: 360px) { .call-label { display: none; } .call-btn { font-size: 18px; padding: 6px 9px; } }
 .call-sheet .sheet-body { padding-top: 14px; }
 .call-reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
