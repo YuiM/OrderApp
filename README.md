@@ -203,7 +203,7 @@ npm run backup   # 手動バックアップ
 npm run reset-db # DBを削除（次回起動時に初期メニューで作り直す）
 ```
 
-**CI（GitHub 上での自動テスト）**：GitHub に push すると、GitHub Actions が Node 22 と 24 でのテスト、Docker イメージのビルド、起動確認を自動で行います（[.github/workflows/ci.yml](.github/workflows/ci.yml)）。
+**CI（GitHub 上での自動テスト）**：GitHub に push すると、GitHub Actions が Node 22・24・26（26 は本番の Docker イメージと同じ版）でのテスト、Docker イメージのビルド、起動確認を自動で行います（[.github/workflows/ci.yml](.github/workflows/ci.yml)）。
 
 **メニューの変更**：[server/seed.js](server/seed.js) を編集して `npm run reset-db` を実行します。既存のDBは起動時に自動で新しい形式へ移行されます。注文履歴、変更した価格、品切れの状態は残ります。
 
