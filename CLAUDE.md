@@ -57,4 +57,14 @@ GitHub の設定（ブランチ保護など）の変更や、費用がかかる�
 ## 定期作業
 
 - 毎週月曜 3:00（日本時間）：GitHub Actions で ZAP の本格スキャン（`security.yml`）
-- 毎週月曜 11:00 ごろ：Claude アプリの定期タスクで、お客様目線の50件注文レビュー。報告だけで、コードは変えない。レポートは `~/.cache/order-app-weekly/`
+- 毎週月曜 11:00 ごろ：Claude アプリの定期タスクが `weekly-improvement` スキルを実行する
+
+## 毎週の自動改善（スキル）
+
+- [docs/personas.md](docs/personas.md)：お客様ペルソナ5人（20代〜50代、男女）
+- [docs/backlog.md](docs/backlog.md)：改善バックログ（未着手・PR中・完了）
+- `.claude/skills/persona-test`：ペルソナになりきって50件注文し、バックログを更新する（コードは変えない）
+- `.claude/skills/backlog-sprint`：バックログを整理し、上位を実装して PR を作る
+- `.claude/skills/weekly-improvement`：上の2つを順に行う（毎週の入口）
+
+**毎週の自動改善に限り**、上の「変更の進め方」の 5（コミット・プッシュ）と 6（PR 作成）はユーザーに確かめずに進めてよい（2026-12-04 のユーザーの指示）。**マージするかどうかだけはユーザーに聞く。** レポートはリポジトリの外の `~/.cache/order-app-weekly/` に保存する。
