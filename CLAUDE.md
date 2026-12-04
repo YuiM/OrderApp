@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+イタリアンレストラン「Trattoria Sole」のモバイルオーダー。お客様画面（スマホ）、キッチン画面（タブレット）、API を1つの Node.js サーバーで動かす。仕様は [README.md](README.md)、API は [docs/openapi.yaml](docs/openapi.yaml)、セキュリティ検査は [docs/security-testing.md](docs/security-testing.md)。
+
+ユーザーとのやり取りは日本語で行う。
+
+## 構成
+
+- `server/`：`index.js`（起動）、`app.js`（HTTP・API・認証・回数制限・SSE）、`service.js`（メニュー・注文・会計の処理）、`db.js`（テーブル定義と自動移行、`DB_VERSION`）、`seed.js`（店舗設定・メニュー・アレルギー）、`content-en.js`（英語のメニュー表記）、`config.js`（環境変数）
+- `public/`：お客様画面 `index.html` / `app.js` / `i18n.js` / `styles.css`、キッチン画面 `kitchen.*`。ビルドなしの素の JavaScript
+- `test/`：`node --test`。DB はメモリ上に作るので実データに触れない
+- `.github/workflows/`：`ci.yml`（Node 22/24/26 のテスト、Docker）、`security.yml`（Semgrep、Trivy、OWASP ZAP）
+
+## コマンド
+
+```bash
+npm run dev      # 開発サーバー（http://localhost:3000、保存で再起動）
+npm test         # テスト
+npm run check    # 全ファイルの構文チェック + テスト
+npm run reset-db # data/ の DB を削除（seed.js を変えたとき）
+```
+
+## 守ること
+
+- **npm の依存を増やさない**。Node.js の標準機能（`node:http`、`node:sqlite` など）だけで作る
+- **画面に入れる文字は必ず `esc()` を通す**（料理名・絵文字・お客様の入力・サーバーのエラー文も）。Semgrep の自作ルールが CI で検査する
+- **金額・在庫・受付可否はサーバーで決める**。クライアントから来た価格は使わない（`service.js` の `priceOrder`）
+- **SQL はプレースホルダを使う**。どうしても検査の除外が必要なときは `// nosemgrep: ルールID -- 理由` と理由を書く
+- **お客様向けの文言は日本語と英語の両方を `public/i18n.js` に足す**。メニューの英語は `server/content-en.js`
+- **テーブルや列を変えたら `db.js` の移行処理を足し、`DB_VERSION` を上げる**。既存の DB が起動時に移行できること
+- 新しい API のエラーには `code` を付け、お客様画面では `err.<code>` の文言で出す
+- 本番の安全装置（既定の `KITCHEN_KEY` で起動しない、`RATE_LIMIT_SCALE` は本番で使えない など）を弱めない
+- GitHub Actions は SHA で固定する（`uses: owner/action@<SHA> # vX.Y.Z`）
+
+## 手元での動作確認
+
+- テスト用サーバーは**一時フォルダの DB と 3117 番ポート**で動かし、`data/` の DB は使わない。3100 番はこの Mac の別アプリが使っている
+  ```bash
+  PORT=3117 DATA_DIR=<一時フォルダ> KITCHEN_KEY=<テスト用のキー> BACKUP_INTERVAL_HOURS=0 node server/index.js
+  ```
+- 内蔵ブラウザで `http://localhost:3117/?table=5`（QR から来たお客様）と `/`（テイクアウトも選べる）の両方を確かめる。キッチンの操作は `X-Kitchen-Key` か `/api/kitchen/login` の Cookie で API を呼ぶ
+- 終わったら、自分が起動したプロセスだけを止め、一時フォルダを消す
+
+## 変更の進め方（ブランチから マージまで）
+
+1. **ブランチを作る**：`git switch main && git pull --ff-only` のあと、`feature/…`（機能）、`fix/…`（不具合）、`docs/…`（文書）などで新しいブランチを切る。`main` に直接コミットしない
+2. **実装する**：上の「守ること」に沿って変更し、サーバーの振る舞いを変えたら `test/` にテストを足す
+3. **確かめる**：`npm run check` が通ること。画面を変えたら、上の手順でブラウザでも確かめる（日本語と英語、スマホ幅）
+4. **ユーザーに報告する**：何を変えたか、何を確かめたか、確かめていないことを伝える
+5. **コミット・プッシュ**：**ユーザーが「コミット＆プッシュ」と言ってから**行う。メッセージは英語で、1行目に要約、本文に変更点
+6. **プルリクエスト**：**ユーザーが「PR作成」と言ってから**、`main` 向けに作る。本文に「What changed / Why / Testing / Notes for reviewers」を書く
+7. **CI を確認する**：テスト（Node 22/24/26）、Docker、Semgrep、Trivy、ZAP、CodeQL がすべて通ること。落ちたら原因を直して同じブランチにプッシュする。CI を待つためにポーリングはしない（アプリの Auto-fix が知らせる）
+8. **マージ**：**ユーザーが「マージ」と言ってから**、CI が通っていることを確かめて `gh pr merge <番号> --merge --delete-branch --match-head-commit <完全なSHA>`。そのあと手元の `main` を更新し、作業ブランチを消す
+
+GitHub の設定（ブランチ保護など）の変更や、費用がかかる判断はユーザーが決める。勝手に変えない。
+
+## 定期作業
+
+- 毎週月曜 3:00（日本時間）：GitHub Actions で ZAP の本格スキャン（`security.yml`）
+- 毎週月曜 11:00 ごろ：Claude アプリの定期タスクで、お客様目線の50件注文レビュー。報告だけで、コードは変えない。レポートは `~/.cache/order-app-weekly/`
