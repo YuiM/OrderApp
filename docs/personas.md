@@ -1,6 +1,6 @@
 # お客様ペルソナ
 
-毎週の「ペルソナ別テスト」（[.claude/skills/persona-test](../.claude/skills/persona-test/SKILL.md)）で、この5人になりきってアプリを使う。20代から50代、男性と女性を含む。
+毎日（曜日ごとに2人）と週1（5人全員）の「ペルソナ別テスト」（[.claude/skills/persona-test](../.claude/skills/persona-test/SKILL.md)）で、この5人になりきってアプリを使う。20代から50代、男性と女性を含む。
 
 人物像は架空。店の想定（恵比寿のトラットリア、1日約200人、ランチとディナー、卓上QRコード、テイクアウトあり、支払いはレジ）に合わせている。
 

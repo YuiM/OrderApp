@@ -1,15 +1,15 @@
 ---
 name: persona-test
-description: OrderApp を5人のお客様ペルソナ（docs/personas.md）になりきって使い、合計50件注文して、見つけた改善点を docs/backlog.md に反映する。毎週の自動改善の前半、または「ペルソナでテストして」と頼まれたときに使う。コードは変えない。
+description: OrderApp をお客様ペルソナ（docs/personas.md）になりきって使い、見つけた改善点を docs/backlog.md に反映する。毎日の自動改善（2人×10件）と週1のロードマップ（5人×10件）の前半、または「ペルソナでテストして」と頼まれたときに使う。コードは変えない。
 ---
 
 # ペルソナ別テスト
 
-[docs/personas.md](../../../docs/personas.md) の5人（P1〜P5）になりきって、お客様画面を実際に使う。目的は「その人が困ること」を見つけて、[docs/backlog.md](../../../docs/backlog.md) に残すこと。**このスキルではアプリのコードを変えない。** 変えてよいのは `docs/backlog.md` と、リポジトリの外のレポートだけ。
+[docs/personas.md](../../../docs/personas.md) の5人（P1〜P5）のうち、呼び出し元が指定した人になりきって、お客様画面を実際に使う。目的は「その人が困ること」を見つけて、[docs/backlog.md](../../../docs/backlog.md) に残すこと。人数は呼び出し元で決まる：毎日の [daily-improvement](../daily-improvement/SKILL.md) は曜日ごとの2人を各10件、週1の [product-roadmap](../product-roadmap/SKILL.md) は5人全員を各10件（合計50件）。指定がなければ5人全員。**このスキルではアプリのコードを変えない。** 変えてよいのは `docs/backlog.md` と、リポジトリの外のレポートだけ。
 
 ## 1. 準備
 
-1. 作業ツリーが最新の対象ブランチであることを確かめる（毎週の自動作業なら `weekly-improvement` が用意したブランチ）
+1. 作業ツリーが最新の対象ブランチであることを確かめる（自動作業なら `daily-improvement` か `product-roadmap` が用意したブランチ）
 2. テスト用サーバーを一時フォルダの DB で起動する（`data/` は使わない）。3100 番は別アプリが使っているので 3117 番。使用中なら `lsof -nP -iTCP:3117 -sTCP:LISTEN` で確かめ、空いている番号にする
    ```bash
    PORT=3117 DATA_DIR=<一時フォルダ> KITCHEN_KEY=persona-test-key BACKUP_INTERVAL_HOURS=0 ORDER_HOURS=off node server/index.js
@@ -17,9 +17,9 @@ description: OrderApp を5人のお客様ペルソナ（docs/personas.md）に�
    バックグラウンドで起動し、起動したプロセスの番号を控える
 3. 内蔵ブラウザ（`mcp__Claude_Browser__*`）を開き、`resize_window` の mobile プリセットにする。ペルソナごとに localStorage を消して、初めてのお客様から始める
 
-## 2. ペルソナごとに10件、合計50件注文する
+## 2. ペルソナごとに10件注文する
 
-各ペルソナの「場面・よくやること・テストの重点」に沿ってシナリオを作る。毎週同じにならないよう、料理・数量・順番・言葉を変える。
+各ペルソナの「場面・よくやること・テストの重点」に沿ってシナリオを作る。前回と同じにならないよう、料理・数量・順番・言葉を変える。
 
 | ペルソナ | 開き方 | 設定 | 必ず試すこと |
 |---|---|---|---|
@@ -54,7 +54,7 @@ description: OrderApp を5人のお客様ペルソナ（docs/personas.md）に�
 
 ## 6. レポート
 
-`~/.cache/order-app-weekly/YYYY-MM-DD.md`（リポジトリの外。フォルダが無ければ作る）に保存する。前回のレポートがあれば比べる。
+`~/.cache/order-app-weekly/YYYY-MM-DD.md`（リポジトリの外。フォルダが無ければ作る。同じ日に2回目なら `YYYY-MM-DD-2.md`）に保存する。同じペルソナを試した前回のレポートがあれば比べる。
 
 - 注文件数（ペルソナ別）・成功／失敗・サーバーエラー件数・最短／平均タップ数
 - ペルソナごとに「いちばん困ったこと」を1〜2行

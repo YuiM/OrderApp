@@ -57,14 +57,17 @@ GitHub の設定（ブランチ保護など）の変更や、費用がかかる�
 ## 定期作業
 
 - 毎週月曜 3:00（日本時間）：GitHub Actions で ZAP の本格スキャン（`security.yml`）
-- 毎週月曜 11:00 ごろ：Claude アプリの定期タスクが `weekly-improvement` スキルを実行する
+- 毎週月曜 11:00 ごろ：Claude アプリの定期タスクが `product-roadmap` スキルを実行する（週1のロードマップ）
+- 火〜日曜 11:00 ごろ：Claude アプリの定期タスクが `daily-improvement` スキルを実行する（毎日の改善）
 
-## 毎週の自動改善（スキル）
+## 自動改善（スキル）
 
 - [docs/personas.md](docs/personas.md)：お客様ペルソナ5人（20代〜50代、男女）
 - [docs/backlog.md](docs/backlog.md)：改善バックログ（未着手・PR中・完了）
-- `.claude/skills/persona-test`：ペルソナになりきって50件注文し、バックログを更新する（コードは変えない）
+- [docs/roadmap.md](docs/roadmap.md)：製品ロードマップ（今週／次の1か月／その先、決めてほしいこと）
+- `.claude/skills/persona-test`：ペルソナになりきって注文し、バックログを更新する（コードは変えない）
 - `.claude/skills/backlog-sprint`：バックログを整理し、上位を実装して PR を作る
-- `.claude/skills/weekly-improvement`：上の2つを順に行う（毎週の入口）
+- `.claude/skills/daily-improvement`：その日のペルソナ2人でテストし、ロードマップの「今週」から1〜2件を実装して PR を作る（毎日の入口）
+- `.claude/skills/product-roadmap`：5人全員でテストし、1週間をふり返ってロードマップとバックログの順番を見直す（コードは変えない）
 
-**毎週の自動改善に限り**、上の「変更の進め方」の 5（コミット・プッシュ）と 6（PR 作成）はユーザーに確かめずに進めてよい（2026-12-04 のユーザーの指示）。**マージするかどうかだけはユーザーに聞く。** レポートはリポジトリの外の `~/.cache/order-app-weekly/` に保存する。
+**自動改善（毎日の改善と週1のロードマップ）に限り**、上の「変更の進め方」の 5（コミット・プッシュ）と 6（PR 作成）はユーザーに確かめずに進めてよい（2026-12-04・12-05 のユーザーの指示）。**マージするかどうかだけはユーザーに聞く。** レポートはリポジトリの外の `~/.cache/order-app-weekly/` に保存する。
