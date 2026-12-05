@@ -1,6 +1,6 @@
 ---
 name: iphone-safari-test
-description: OrderApp のお客様画面を、iOS シミュレータ（iPhone 17 Pro）の本物の Safari で確かめる。内蔵ブラウザのスマホ幅では出ない、Safari の下のバー・セーフエリア・キーボード・文字の大きさの問題を見つけて docs/backlog.md に足す。「Go」の自動改善、画面の下まわりを直したとき、または「シミュレータでテストして」と頼まれたときに使う。コードは変えない。
+description: OrderApp のお客様画面を、iOS シミュレータ（iPhone 17 Pro）の本物の Safari で確かめる。内蔵ブラウザのスマホ幅では出ない、Safari の下のバー・セーフエリア・キーボード・文字の大きさの問題を見つけて docs/backlog.md に足す。「Go」の自動改善（PR のブランチを確かめる）、画面の下まわりを直したとき、または「シミュレータでテストして」と頼まれたときに使う。コードは変えない。
 ---
 
 # iPhone の Safari での確認
