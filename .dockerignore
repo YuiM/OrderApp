@@ -6,3 +6,4 @@ data
 test
 *.md
 .DS_Store
+.env

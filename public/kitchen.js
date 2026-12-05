@@ -262,15 +262,16 @@
       if (state.tab === "bills") renderBills();
     } catch (e) { report(e); }
   }
-  const plain = (html) => html.replace(/<[^>]+>/g, "");
   function renderBills() {
     const list = state.bills;
     $("#billsList").innerHTML = list.length ? list.map((b) => {
-      const title = b.mode === "eatin"
-        ? `🍽 ${b.tableNo}番テーブル`
-        : `🛍 テイクアウト No.${pad(b.orders[0].orderNo)}${b.customerName ? `（${esc(b.customerName)} 様）` : ""}`;
+      // 見出しと読み上げ（aria-label）に同じ文を使う。お客様の名前は esc() 済みで、タグは含まない
+      const label = b.mode === "eatin"
+        ? `${b.tableNo}番テーブル`
+        : `テイクアウト No.${pad(b.orders[0].orderNo)}${b.customerName ? `（${esc(b.customerName)} 様）` : ""}`;
+      const title = `${b.mode === "eatin" ? "🍽" : "🛍"} ${label}`;
       const lines = b.orders.flatMap((o) => o.lines);
-      return `<article class="bill" aria-label="${esc(plain(title))}">
+      return `<article class="bill" aria-label="${label}">
         <header class="bill-head">
           <h3>${title}</h3>
           <span class="bill-meta">${b.orders.length}件の注文・${hm(b.firstAt)}〜${b.pickupTime ? `・受取 ${esc(b.pickupTime)}` : ""}</span>
@@ -281,7 +282,7 @@
         </ul>
         <footer class="bill-foot">
           <div class="bill-total"><small>合計（税込・うち消費税 ${yen(b.tax)}）</small><strong>${yen(b.total)}</strong></div>
-          <button class="kbtn go-ready settle" data-settle="${b.orderIds.join(",")}" data-title="${esc(plain(title))}" data-total="${b.total}">会計済みにする</button>
+          <button class="kbtn go-ready settle" data-settle="${b.orderIds.join(",")}" data-title="${label}" data-total="${b.total}">会計済みにする</button>
         </footer>
       </article>`;
     }).join("") : `<div class="col-empty">未会計の注文はありません</div>`;
