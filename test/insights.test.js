@@ -103,6 +103,21 @@ test("できあがり時間の目安は、時間のかかる料理と混雑か�
   assert.ok((await s.req("/api/menu")).body.shop.queueMinutes > 0);
 });
 
+test("ドリンクだけの注文には、厨房の混雑による待ち時間を足さない", async (t) => {
+  assert.equal(estimateMinutes(["drink"], 30), 5, "ビール1本は混んでいても約5分");
+  assert.equal(estimateMinutes(["drink", "drink"], 30), 5);
+  assert.equal(estimateMinutes(["drink", "pasta"], 30), 45, "料理が入っていれば混雑を足す（12分＋30分）");
+  assert.equal(estimateMinutes(["dolce"], 30), 40, "ドルチェは厨房で作るので混雑を足す");
+
+  const s = await start(); t.after(s.close);
+  for (let i = 0; i < 25; i++) await s.req("/api/orders", { method: "POST", body: order({ tableNo: 1 + (i % 16) }) });
+  assert.equal((await s.req("/api/menu")).body.shop.queueMinutes, 30, "ランチのピーク：混雑は上限の30分");
+  const beer = (await s.req("/api/orders", { method: "POST", body: order({ tableNo: 8, lines: [{ itemId: "w4", qty: 1 }] }) })).body;
+  assert.equal(beer.estimatedMinutes, 5, "ドリンクだけなら約5分");
+  const pizza = (await s.req("/api/orders", { method: "POST", body: order({ tableNo: 9 }) })).body;
+  assert.equal(pizza.estimatedMinutes, 45, "ピッツァは12分＋混雑30分");
+});
+
 // ---------------- スタッフ呼び出し ----------------
 test("お客様がスタッフを呼び、キッチンで対応済みにできる", async (t) => {
   const s = await start(); t.after(s.close);

@@ -138,9 +138,12 @@
   const countInCart = (id) => state.cart.filter((c) => c.id === id).reduce((s, c) => s + c.qty, 0);
 
   // ---------- できあがり時間の目安 ----------
+  // サーバーの estimateMinutes と同じ計算。ドリンクだけの注文は厨房の混雑を足さない
   function etaMinutes(categories) {
     const prep = Math.max(0, ...categories.map((c) => D.shop.prepMinutes[c] ?? 10));
-    return Math.max(5, Math.ceil((prep + (D.shop.queueMinutes || 0)) / 5) * 5);
+    const drinksOnly = categories.length > 0 && categories.every((c) => c === "drink");
+    const queue = drinksOnly ? 0 : D.shop.queueMinutes || 0;
+    return Math.max(5, Math.ceil((prep + queue) / 5) * 5);
   }
 
   // ---------- 画像 ----------
