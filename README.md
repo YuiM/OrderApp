@@ -200,6 +200,23 @@ GitHub Actions で、Semgrep（SAST）・Trivy（コンテナ）・OWASP ZAP（D
 - 画面のファイルは圧縮して ETag 付きで配信します。変更がなければ再送しません。
 - 1日数千件や複数店舗の規模になったら、PostgreSQL などのデータベースサーバーへの移行を検討してください。
 
+### お昼の繁忙期の負荷試験
+
+ペルソナ10人（[docs/personas.md](docs/personas.md) の5人×2組）とほかのお客様が同時に注文し、キッチンが調理を進める場面を、時間を早送りして再現します。途中で売り切れと注文の受付停止も起こします。**テスト用の DB で動かしたサーバーにだけ実行してください。**
+
+```bash
+npm run load:lunch -- --url=http://localhost:3117 --key=<KITCHEN_KEY> --crowd=30 --speed=30
+```
+
+`--crowd` はペルソナ以外のお客様の人数、`--speed` は早送りの倍率（30なら90分を3分）、`--ip=mobile` は一人ずつ別のIP（サーバーを `TRUST_PROXY=true` で起動）、`--ip=wifi` は全員が店の Wi‑Fi（同じIP）です。2026-12-06 の結果（Apple Silicon の Mac）：
+
+| 場面 | 注文 | 同時に調理中（最大） | 注文の応答 p95 | 状態の通知 p95 | 5xx・二重注文・欠番 |
+| --- | --- | --- | --- | --- | --- |
+| 通常のランチ（10人＋30人、店の Wi‑Fi） | 67件 | 45件 | 10ms | 8ms | なし |
+| 3倍の混雑（10人＋90人、別々のIP） | 157件 | 124件 | 8ms | 8ms | なし |
+
+- 時間を早送りしても、回数制限（10分あたり1IP 120件）は実時間で数えます。早送りの倍率を上げて店の Wi‑Fi で試すと、実際より早く制限に達します。実際のランチ（16卓、90分で70件前後）では、1つのIPからの注文は10分あたり十数件です。
+
 ## 開発
 
 ```bash
@@ -242,6 +259,7 @@ scripts/
   make-illustrations.js 料理のイラストを作る（npm run images:illustrations）
   generate-photos.js    画像生成AI（Gemini・OpenAI）で料理の写真を作る（npm run images:photos、APIキーが必要）
   import-photos.js      保存した画像を料理の写真として取り込む（npm run images:import）
+  load-lunch.js         お昼の繁忙期の負荷試験（npm run load:lunch、テスト用サーバーにだけ実行）
   scan-spec.rb          ZAP の API スキャン用に docs/openapi.yaml を加工する（CI で使用）
 docs/
   openapi.yaml          API の仕様

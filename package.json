@@ -17,6 +17,7 @@
     "check": "for f in server/*.js public/*.js scripts/*.js; do node --check \"$f\" || exit 1; done && npm test",
     "images:illustrations": "node scripts/make-illustrations.js",
     "images:photos": "node --env-file-if-exists=.env scripts/generate-photos.js",
-    "images:import": "node scripts/import-photos.js"
+    "images:import": "node scripts/import-photos.js",
+    "load:lunch": "node scripts/load-lunch.js"
   }
 }
