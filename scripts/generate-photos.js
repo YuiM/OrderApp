@@ -86,7 +86,7 @@ export async function generateGemini(item) {
 }
 
 /** 中央を4:3に切り抜いて（sips）、幅1200pxの WebP にする（cwebp） */
-function toWebp(src, dest) {
+export function toWebp(src, dest) {
   const dims = execFileSync("sips", ["-g", "pixelWidth", "-g", "pixelHeight", src], { encoding: "utf8" });
   const w = Number(/pixelWidth: (\d+)/.exec(dims)?.[1]);
   const h = Number(/pixelHeight: (\d+)/.exec(dims)?.[1]);

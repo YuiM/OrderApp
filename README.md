@@ -166,6 +166,10 @@ GitHub Actions で、Semgrep（SAST）・Trivy（コンテナ）・OWASP ZAP（D
   ```
 - キーは、リポジトリ直下の `.env` に `GEMINI_API_KEY=...` と書いておくこともできます（`.env` は Git と Docker イメージに入りません）。
 - Gemini の画像は、macOS の `sips` で中央を4:3に切り抜き、`cwebp`（`brew install webp`）で WebP にします。モデルは `IMAGE_MODEL` で変えられます。
+- API を使わずに、Gemini アプリなどで作った画像を取り込むこともできます。[docs/photo-prompts.md](docs/photo-prompts.md) のプロンプトを順に使って画像を保存し、まとめて取り込みます（4:3に切り抜いて WebP にします。元の画像は変えません）。
+  ```bash
+  npm run images:import -- --from=~/Downloads --ids=p1,s1,d1
+  ```
 - 写真は `public/images/photos/<商品ID>.webp` に保存され、イラストより優先して表示されます。お店で撮った写真を同じ名前で置いても反映されます。
 - AIの画像は実物と異なることがあるため、メニューに「写真・イラストはイメージです」と表示しています。実物と大きく違う画像は差し替えてください。
 
@@ -237,6 +241,7 @@ scripts/
   backup.js             手動バックアップ（npm run backup）
   make-illustrations.js 料理のイラストを作る（npm run images:illustrations）
   generate-photos.js    画像生成AI（Gemini・OpenAI）で料理の写真を作る（npm run images:photos、APIキーが必要）
+  import-photos.js      保存した画像を料理の写真として取り込む（npm run images:import）
   scan-spec.rb          ZAP の API スキャン用に docs/openapi.yaml を加工する（CI で使用）
 docs/
   openapi.yaml          API の仕様
