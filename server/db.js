@@ -114,8 +114,7 @@ function migrate(db) {
   const { user_version: version } = db.prepare("PRAGMA user_version").get();
   transaction(db, () => {
     // 列の追加は毎回確認する（途中のバージョンで作られたDBも自動で補修される）
-    // nosemgrep: sql-built-with-template -- t は下のコード内の固定のテーブル名（"items" / "orders"）だけ
-    const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+    const cols = (t) => db.prepare("SELECT name FROM pragma_table_info(?)").all(t).map((c) => c.name);
     if (!cols("items").includes("seasons")) db.exec("ALTER TABLE items ADD COLUMN seasons TEXT NOT NULL DEFAULT '[]'");   // v2: 季節メニュー
     if (!cols("orders").includes("request_id")) db.exec("ALTER TABLE orders ADD COLUMN request_id TEXT");                 // v2: 二重注文防止
     if (!cols("orders").includes("settled_at")) db.exec("ALTER TABLE orders ADD COLUMN settled_at TEXT");                 // v3: レジ会計
@@ -131,8 +130,9 @@ function migrate(db) {
     // 初期メニューの追加分は、版が上がったときだけ投入する
     if (version < DB_VERSION) {
       seed(db);
-      // nosemgrep: sql-built-with-template -- DB_VERSION はこのファイルの数値定数（PRAGMA はプレースホルダを使えない）
-      db.exec(`PRAGMA user_version = ${DB_VERSION}`);
+      // PRAGMA の値はプレースホルダで渡せないので、整数であることを確かめてから文字列にする
+      if (!Number.isSafeInteger(DB_VERSION)) throw new Error("DB_VERSION must be an integer");
+      db.exec("PRAGMA user_version = " + DB_VERSION);
     }
   });
 }

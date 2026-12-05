@@ -1,39 +1,50 @@
 :root {
-  --primary: #a8322d;
-  --primary-dark: #8a2622;
-  --primary-soft: #f8e6e3;
-  --accent: #2f7d4a;
-  --bg: #faf7f2;
-  --surface: #ffffff;
-  --text: #1d2321;
-  --muted: #6b7470;
-  --line: #e7e5df;
-  --danger: #c8442f;
+  /* トラットリアの色：トマトの赤、オリーブ、オーカー、生成りの紙、エスプレッソの文字色 */
+  --primary: #a63a2a;
+  --primary-dark: #862c1f;
+  --primary-soft: #f6e4dc;
+  --accent: #5b6b2f;
+  --accent-soft: #e9ecd9;
+  --gold: #b8862b;
+  --gold-soft: #f6ebcf;
+  --bg: #f7f1e6;
+  --surface: #fffcf6;
+  --text: #2b211b;
+  --muted: #6f6359;
+  --line: #e6dccb;
+  --danger: #b8361f;
   --radius: 16px;
-  --shadow: 0 2px 10px rgba(20, 40, 30, .06);
+  --shadow: 0 1px 2px rgba(60, 35, 20, .06), 0 4px 14px rgba(60, 35, 20, .07);
   --header-h: 56px;
   --season: #c2602a;
+  --font-body: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
+  /* 見出し・値段：端末にあるセリフ体と明朝体（外部フォントは読み込まない） */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", Georgia, serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --primary: #e0675d;
-    --primary-dark: #c9554c;
-    --primary-soft: #3a2220;
-    --bg: #121615;
-    --surface: #1c2220;
-    --text: #eef2f0;
-    --muted: #9aa5a0;
-    --line: #2b3330;
-    --shadow: 0 2px 10px rgba(0, 0, 0, .3);
+    --primary: #e2725f;
+    --primary-dark: #cc5d4b;
+    --primary-soft: #3b2420;
+    --accent: #a9b96f;
+    --accent-soft: #2b3020;
+    --gold: #dcb05a;
+    --gold-soft: #3a3020;
+    --bg: #17130f;
+    --surface: #221c17;
+    --text: #f2ebe2;
+    --muted: #b0a396;
+    --line: #3a3029;
+    --shadow: 0 2px 10px rgba(0, 0, 0, .35);
   }
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; padding: 0; }
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
+  font-family: var(--font-body);
   background: var(--bg);
   color: var(--text);
   font-size: 15px;
@@ -197,7 +208,7 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .btn-outline { border: 1.5px solid var(--primary); color: var(--primary); }
 .btn.block { width: 100%; }
 .btn.grow { flex: 1; }
-.cart-bar { justify-content: space-between; box-shadow: 0 6px 18px rgba(168,50,45,.3); }
+.cart-bar { justify-content: space-between; box-shadow: 0 6px 18px color-mix(in srgb, var(--primary) 35%, transparent); }
 .cart-badge {
   min-width: 26px; height: 26px; border-radius: 13px; padding: 0 7px;
   background: #fff; color: var(--primary); font-size: 14px; display: grid; place-items: center;
@@ -448,3 +459,67 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 
 /* Larger text (readability) */
 html[data-text="large"] body { zoom: 1.15; }
+
+/* ---------- テーマ：トラットリアらしさ（色・書体） ---------- */
+/* 生成りの紙のような背景（画像を使わずグラデーションだけで） */
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 15% 0%, color-mix(in srgb, var(--gold) 9%, transparent), transparent 45%),
+    radial-gradient(circle at 100% 30%, color-mix(in srgb, var(--primary) 6%, transparent), transparent 40%);
+  background-attachment: fixed;
+}
+/* ヘッダーの下にイタリアの三色の細い線 */
+.app-header { border-bottom: 0; }
+.app-header::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: linear-gradient(90deg, #3f7a45 0 33.3%, #ffffff 33.3% 66.6%, #b8361f 66.6%);
+  opacity: .85;
+}
+.shop-name { font-family: var(--font-display); font-style: italic; font-size: 21px; letter-spacing: .01em; color: var(--primary); }
+.shop-sub { letter-spacing: .02em; }
+
+/* 見出し・料理名・値段はセリフ体／明朝体 */
+.cat-heading, .sheet-name, .section-title, .done h2, .item-name, .upsell-name, .sb-text strong,
+.price, .sum-row.total, .order-no-box strong, .h-no {
+  font-family: var(--font-display);
+}
+.item-name { font-size: 16px; letter-spacing: .01em; }
+.price { font-size: 17px; color: var(--primary-dark); font-variant-numeric: lining-nums tabular-nums; }
+.cat-heading {
+  display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; letter-spacing: .02em;
+}
+.cat-heading::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--gold), transparent); opacity: .6; }
+.sheet-name { font-size: 23px; }
+.section-title { font-size: 18px; }
+
+/* カード：生成りの面に、ほんのり温かい縁取り */
+.menu-item, .reco-card, .card, .upsell-card, .allergen-panel {
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.thumb { background-color: var(--gold-soft); }
+
+/* カテゴリーのタブ：選んだものは赤、ほかは生成り */
+.category-tabs { background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.cat-tab { color: var(--text); background: var(--surface); }
+.cat-tab.active { box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 30%, transparent); }
+
+/* タグ：オリーブ（ヴィーガンなど）、オーカー（おすすめ）、赤（辛い） */
+.tag { border-radius: 999px; padding: 1px 8px; }
+.tag.green { background: var(--accent-soft); color: var(--accent); }
+.tag.hot { background: var(--primary-soft); color: var(--primary); }
+.tag:not(.green):not(.hot):not(.season) { background: var(--gold-soft); color: color-mix(in srgb, var(--gold) 70%, var(--text)); }
+
+/* ボタン */
+.btn-primary { background: linear-gradient(180deg, color-mix(in srgb, var(--primary) 92%, #fff), var(--primary)); }
+.cart-badge { background: var(--gold-soft); color: var(--primary-dark); }
+.add-circle, .upsell-add { box-shadow: 0 2px 6px color-mix(in srgb, var(--primary) 35%, transparent); }
+.table-banner { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--text); }
+.order-no-box { background: linear-gradient(135deg, var(--primary), var(--primary-dark)); box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 30%, transparent); }
+.call-btn { background: var(--gold-soft); color: color-mix(in srgb, var(--gold) 55%, var(--text)); }
+.call-btn.called { background: var(--accent); color: #fff; }
+.toast { background: #2b211b; }
+@media (prefers-color-scheme: dark) {
+  .app-header::after { opacity: .6; }
+  .toast { background: #f2ebe2; color: #2b211b; }
+}
