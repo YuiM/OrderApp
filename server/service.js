@@ -119,10 +119,14 @@ export function queueMinutes(db, date) {
   const { n } = db.prepare("SELECT COUNT(*) n FROM orders WHERE business_date = ? AND status IN ('received', 'cooking')").get(date);
   return Math.min(SHOP.maxQueueMinutes, Math.round(n * SHOP.minutesPerQueuedOrder));
 }
-/** 料理の種類の一覧と混雑から、できあがりまでの目安（5分単位で切り上げ） */
+/**
+ * 料理の種類の一覧と混雑から、できあがりまでの目安（5分単位で切り上げ）。
+ * ドリンクはホールで用意し厨房の列に並ばないので、ドリンクだけの注文には混雑の時間を足さない
+ */
 export function estimateMinutes(categories, queue) {
   const prep = Math.max(0, ...categories.map((c) => SHOP.prepMinutes[c] ?? 10));
-  return roundUp5(prep + queue);
+  const drinksOnly = categories.length > 0 && categories.every((c) => c === "drink");
+  return roundUp5(prep + (drinksOnly ? 0 : queue));
 }
 
 // ---------------- メニュー ----------------
