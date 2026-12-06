@@ -321,3 +321,20 @@ test("ランチのピーク（50名が同時に注文）を想定した応答時
   console.log(`    50件同時: 中央値 ${times[N / 2].toFixed(0)}ms / 95% ${p95.toFixed(0)}ms`);
   assert.ok(p95 < 2000, "95%の注文が2秒以内に完了");
 });
+
+test("/favicon.ico にお店のアイコンを返す（404にしない）", async () => {
+  const res = await fetch(base + "/favicon.ico");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/svg+xml");
+  await res.arrayBuffer();
+});
+
+test("料理の写真（.webp）は image/webp で返す", async () => {
+  const menu = await req("/api/menu");
+  const photo = menu.body.items.find((i) => i.image?.endsWith(".webp"));
+  assert.ok(photo, "webp の写真がある料理");
+  const res = await fetch(base + photo.image);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/webp");
+  await res.arrayBuffer();
+});
