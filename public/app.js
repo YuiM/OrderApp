@@ -105,6 +105,8 @@
     excludeAllergens: store.get("ts_allergens", []),
     largeText: store.get("ts_large_text", false),
     sheet: null,
+    callOpen: false,
+    confirmOpen: false,
     current: null,
     submitting: false,
   };
@@ -121,12 +123,12 @@
     for (const g of item.options) for (const i of sel[g] || []) sum += D.optionGroups[g].choices[i].price;
     return sum;
   }
-  function optionLabel(item, sel) {
+  function optionLabel(item, sel, { all = false } = {}) {
     const parts = [];
     for (const g of item.options) {
       for (const i of sel[g] || []) {
         const c = D.optionGroups[g].choices[i];
-        if (c.default && c.price === 0) continue; // 既定値は省略して見やすく
+        if (!all && c.default && c.price === 0) continue; // 既定値は省略して見やすく（確認シートでは全部出す）
         parts.push(choiceName(g, i));
       }
     }
@@ -235,6 +237,7 @@
     .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
     .replace(/[\s・･\-‐－()（）「」]/g, "");
   // よくある言い換え（検索語 → 一緒に探す語）
+  const SEAFOOD = ["シーフード", "魚介", "海鮮", "えび", "海老", "牡蠣", "鮮魚", "seafood", "shrimp", "prawn", "oyster", "fish", "pescatore"];
   const SYNONYM_LIST = {
     ピザ: ["ピッツァ", "pizza"], pizza: ["ピッツァ"],
     ビール: ["beer"], beer: ["ビール"],
@@ -244,17 +247,37 @@
     あまい: ["ドルチェ", "dessert"], 甘い: ["ドルチェ", "dessert"], sweet: ["ドルチェ", "dessert"],
     スイーツ: ["ドルチェ", "dessert"], デザート: ["ドルチェ", "dessert"], dessert: ["ドルチェ"],
     サラダ: ["salad"], salad: ["サラダ"], ステーキ: ["steak"], steak: ["ステーキ"],
-    ソフトドリンク: ["ノンアル", "non-alcoholic"], ベジタリアン: ["ヴィーガン", "vegan"], vegan: ["ヴィーガン"],
+    ベジタリアン: ["ヴィーガン", "vegan"], vegan: ["ヴィーガン"],
+    // 料理名の語順が逆（「ハウスワイン（白）」）でも見つける
+    白ワイン: ["ワイン白", "white wine"], 赤ワイン: ["ワイン赤", "red wine"], "white wine": ["ワイン白"], "red wine": ["ワイン赤"],
+    シーフード: SEAFOOD, 魚介: SEAFOOD, 海鮮: SEAFOOD, seafood: SEAFOOD, 魚: ["鮮魚", "魚介", "fish"],
+    スープ: ["soup", "ミネストローネ"], soup: ["スープ", "minestrone"],
+    泡: ["スパークリング", "プロセッコ", "sparkling", "prosecco"], スパークリング: ["プロセッコ", "sparkling"], sparkling: ["スパークリング", "prosecco"],
+    カクテル: ["スプリッツ", "spritz"], cocktail: ["spritz"],
+  };
+  // 「お酒」「ノンアルコール」のように、言葉ではなく飲み物の種類で探すもの。
+  // 「alcohol」がレモネードの「Non-alcoholic」に当たるのを防ぐため、文字の一致ではなく判定で選ぶ
+  const isAlcohol = (i) => i.cat === "drink" && /wine|beer|spritz|aperol|peroni|prosecco/i.test(i.en?.name || "");
+  const isSoftDrink = (i) => i.cat === "drink" && !isAlcohol(i) && !/espresso|latte|coffee/i.test(i.en?.name || "");
+  const INTENT_LIST = {
+    お酒: isAlcohol, 酒: isAlcohol, アルコール: isAlcohol, alcohol: isAlcohol, alcoholic: isAlcohol, booze: isAlcohol, 飲み放題: isAlcohol,
+    ノンアルコール: isSoftDrink, ノンアル: isSoftDrink, ソフトドリンク: isSoftDrink, "non-alcoholic": isSoftDrink, "soft drink": isSoftDrink, "no alcohol": isSoftDrink,
   };
   const SYNONYMS = Object.fromEntries(Object.entries(SYNONYM_LIST).map(([k, v]) => [normalize(k), v.map(normalize)]));
+  const INTENTS = Object.fromEntries(Object.entries(INTENT_LIST).map(([k, f]) => [normalize(k), f]));
   const searchText = (i) => normalize([i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags,
     ...i.tags.map((x) => D.i18n?.en.tags[x]), D.categories.find((c) => c.id === i.cat)?.name,
     D.categories.find((c) => c.id === i.cat)?.en].join(" "));
   function matchesQuery(item, query) {
     const text = searchText(item);
+    const whole = normalize(query);
+    if (INTENTS[whole]) return INTENTS[whole](item); // 「soft drink」のように空白を含む言い方も1語として扱う
+    if (SYNONYMS[whole] && query.trim().includes(" ")) return [whole, ...SYNONYMS[whole]].some((a) => a && text.includes(a));
     // 空白区切りの語はすべて含む（AND）
     return query.split(/\s+/).filter(Boolean).every((word) => {
-      const w = normalize(word);
+      // 「甘いもの」「辛い物」は「甘い」「辛い」として探す
+      const w = SYNONYMS[normalize(word)] || INTENTS[normalize(word)] ? normalize(word) : normalize(word).replace(/(もの|物)$/, "");
+      if (INTENTS[w]) return INTENTS[w](item);
       const alts = [w, ...(SYNONYMS[w] || [])];
       return alts.some((a) => a && text.includes(a));
     });
@@ -462,16 +485,18 @@
     $("#sheetBackdrop").hidden = true;
     $("#itemSheet").hidden = true;
     $("#callSheet").hidden = true;
+    $("#confirmSheet").hidden = true;
     document.body.style.overflow = "";
     state.sheet = null;
     state.callOpen = false;
+    state.confirmOpen = false;
     if (sheetReturnFocus?.isConnected) sheetReturnFocus.focus({ preventScroll: true });
     sheetReturnFocus = null;
   }
   // シート表示中は Tab キーのフォーカスをシート内に閉じ込める（キーボード・読み上げ利用者向け）
   function trapFocus(e) {
     if (e.key !== "Tab") return;
-    const sheet = !$("#itemSheet").hidden ? $("#itemSheet") : !$("#callSheet").hidden ? $("#callSheet") : null;
+    const sheet = ["#itemSheet", "#callSheet", "#confirmSheet"].map((s) => $(s)).find((el) => !el.hidden);
     if (!sheet) return;
     const f = [...sheet.querySelectorAll("button:not([disabled]), input:not([disabled]), select")].filter((el) => el.offsetParent !== null);
     if (!f.length) return;
@@ -613,6 +638,33 @@
     }
     sel.innerHTML = opts.join("");
     if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  }
+
+  // 送る前に、内容・受け取り方・合計を1枚で確かめてもらう（B-002）
+  function openConfirm() {
+    if (!state.cart.length || state.submitting || !D.shop.ordering.open) return;
+    const eatin = state.mode === "eatin";
+    const tableNo = qrTable() || $("#tableSelect").value;
+    if (eatin && !tableNo) { toast(t("table.required")); $("#tableSelect").focus(); return; }
+    const time = $("#timeSelect").selectedOptions[0]?.textContent || "";
+    const name = $("#nameInput").value.trim();
+    const note = $("#noteInput").value.trim();
+    $("#confirmDetail").innerHTML = `
+      <div class="line"><span>${esc(t(eatin ? "d.eatin" : "d.takeout"))}</span><span>${esc(eatin ? t("d.table", { n: tableNo }) : t("d.pickup", { t: time }))}</span></div>
+      ${name ? `<div class="line"><span>${esc(t("d.name"))}</span><span>${esc(t("d.honorific", { name }))}</span></div>` : ""}
+      ${note ? `<div class="line"><span>${esc(t("d.note"))}</span><span>${esc(note)}</span></div>` : ""}
+      <hr>
+      ${state.cart.map((c) => {
+        const item = itemById[c.id];
+        const op = optionLabel(item, c.opts, { all: true });
+        return `<div class="line"><span>${esc(nm(item))} <strong>×${c.qty}</strong>${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}</span><span>${yen(lineTotal(c))}</span></div>`;
+      }).join("")}
+      <div class="line confirm-count"><span>${esc(t("confirm.count", { n: cartCount() }))}</span><span></span></div>
+      <div class="line confirm-total"><span>${esc(t("d.total"))}</span><span>${yen(cartTotal())}</span></div>`;
+    $("#confirmSend").textContent = t("confirm.send", { total: yen(cartTotal()) });
+    $("#toast").classList.remove("show"); // 「カートに追加しました」が確認の内容に重ならないように
+    state.confirmOpen = true;
+    showSheet("#confirmSheet");
   }
 
   async function placeOrder() {
@@ -861,7 +913,7 @@
     btn.disabled = n === 0 || state.submitting || closed;
     $("#cartBarLabel").textContent = state.submitting ? t("bar.sending")
       : closed ? t("bar.closed")
-      : inCart ? t("bar.order", { total: yen(cartTotal()) }) : t("bar.view");
+      : inCart ? t("bar.review", { total: yen(cartTotal()) }) : t("bar.view");
   }
 
   function renderOrdering() {
@@ -937,11 +989,11 @@
     $("#sheetClose").onclick = closeSheet;
     $("#callClose").onclick = closeSheet;
     $("#sheetBackdrop").onclick = closeSheet;
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (state.sheet || state.callOpen)) closeSheet(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (state.sheet || state.callOpen || state.confirmOpen)) closeSheet(); });
     document.addEventListener("keydown", trapFocus);
 
     // シートを下にスワイプして閉じる
-    for (const sheet of [$("#itemSheet"), $("#callSheet")]) {
+    for (const sheet of [$("#itemSheet"), $("#callSheet"), $("#confirmSheet")]) {
       let startY = null, dy = 0;
       sheet.addEventListener("touchstart", (e) => {
         if (sheet.querySelector(".sheet-body").scrollTop > 0 && !e.target.closest(".sheet-handle")) return;
@@ -960,7 +1012,9 @@
       });
     }
 
-    $("#cartBarBtn").onclick = () => (state.view === "cart" ? placeOrder() : go("cart"));
+    $("#cartBarBtn").onclick = () => (state.view === "cart" ? openConfirm() : go("cart"));
+    $("#confirmBack").onclick = closeSheet;
+    $("#confirmSend").onclick = () => { closeSheet(); placeOrder(); };
     $("#backBtn").onclick = () => (history.length > 1 && history.state?.view !== "menu" ? history.back() : go("menu"));
     $("#historyBtn").onclick = () => go("history");
     $("#callBtn").onclick = openCall;
@@ -970,13 +1024,13 @@
     $("#textBtn").onclick = () => { state.largeText = !state.largeText; store.set("ts_large_text", state.largeText); renderTextBtn(); };
 
     window.addEventListener("popstate", (e) => {
-      if (state.sheet || state.callOpen) closeSheet();
+      if (state.sheet || state.callOpen || state.confirmOpen) closeSheet();
       const v = e.state?.view || "menu";
       if (v === "done" && state.current) openOrder(state.current, false);
       else go(v === "done" ? "menu" : v, false);
     });
     // スリープ復帰時と1分ごとに、売り切れ・受付状況・混雑を最新化（変化があったときだけ再描画）
-    const refresh = () => { if (!document.hidden && !state.sheet && !state.callOpen && (state.view === "menu" || state.view === "cart")) loadMenu({ quiet: true }); };
+    const refresh = () => { if (!document.hidden && !state.sheet && !state.callOpen && !state.confirmOpen && (state.view === "menu" || state.view === "cart")) loadMenu({ quiet: true }); };
     document.addEventListener("visibilitychange", refresh);
     // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
     let ticks = 0;

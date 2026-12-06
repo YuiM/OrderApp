@@ -202,6 +202,20 @@
     </div>
   </section>
 
+  <!-- 注文を送る前の確認シート（送信後は取り消せないため、内容と合計を確かめてもらう） -->
+  <section class="sheet confirm-sheet" id="confirmSheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmLead" hidden>
+    <div class="sheet-handle"></div>
+    <div class="sheet-body">
+      <h2 class="sheet-name" id="confirmTitle" data-i18n="confirm.title">ご注文内容の確認</h2>
+      <p class="sheet-desc" id="confirmLead" data-i18n="confirm.lead">この内容でキッチンに送ります。</p>
+      <div class="confirm-detail" id="confirmDetail"></div>
+    </div>
+    <div class="sheet-footer confirm-footer">
+      <button class="btn btn-outline" id="confirmBack" data-i18n="confirm.back">戻って直す</button>
+      <button class="btn btn-primary grow" id="confirmSend"></button>
+    </div>
+  </section>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="i18n.js"></script>
