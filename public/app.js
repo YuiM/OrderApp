@@ -238,6 +238,9 @@
     .replace(/[\s・･\-‐－()（）「」]/g, "");
   // よくある言い換え（検索語 → 一緒に探す語）
   const SEAFOOD = ["シーフード", "魚介", "海鮮", "えび", "海老", "牡蠣", "鮮魚", "seafood", "shrimp", "prawn", "oyster", "fish", "pescatore"];
+  const CHEESE = ["チーズ", "モッツァレラ", "フォルマッジ", "パルミジャーノ", "ペコリーノ", "マスカルポーネ", "リコッタ", "ブッラータ",
+    "cheese", "mozzarella", "formaggi", "parmigiano", "parmesan", "pecorino", "mascarpone", "ricotta", "burrata"];
+  const WARM = ["温か", "温め", "煮込", "スープ", "ホットワイン", "warm", "stew", "braise", "soup", "mulled"];
   const SYNONYM_LIST = {
     ピザ: ["ピッツァ", "pizza"], pizza: ["ピッツァ"],
     ビール: ["beer"], beer: ["ビール"],
@@ -247,7 +250,11 @@
     あまい: ["ドルチェ", "dessert"], 甘い: ["ドルチェ", "dessert"], sweet: ["ドルチェ", "dessert"],
     スイーツ: ["ドルチェ", "dessert"], デザート: ["ドルチェ", "dessert"], dessert: ["ドルチェ"],
     サラダ: ["salad"], salad: ["サラダ"], ステーキ: ["steak"], steak: ["ステーキ"],
-    ベジタリアン: ["ヴィーガン", "vegan"], vegan: ["ヴィーガン"],
+    ベジタリアン: ["ヴィーガン", "vegan"], vegan: ["ヴィーガン"], vegetarian: ["ヴィーガン", "vegan"], veggie: ["ヴィーガン", "vegan"],
+    // チーズの名前（モッツァレラ・パルミジャーノなど）で書かれている料理も見つける
+    チーズ: CHEESE, ちーず: CHEESE, cheese: CHEESE, cheesy: CHEESE,
+    // 寒い日に「温まるもの」を探す
+    あったかい: WARM, あたたかい: WARM, 温かい: WARM, 暖かい: WARM, 温まる: WARM, あったまる: WARM, ホット: WARM, warm: WARM,
     // 料理名の語順が逆（「ハウスワイン（白）」）でも見つける
     白ワイン: ["ワイン白", "white wine"], 赤ワイン: ["ワイン赤", "red wine"], "white wine": ["ワイン白"], "red wine": ["ワイン赤"],
     シーフード: SEAFOOD, 魚介: SEAFOOD, 海鮮: SEAFOOD, seafood: SEAFOOD, 魚: ["鮮魚", "魚介", "fish"],
@@ -267,9 +274,14 @@
   };
   const SYNONYMS = Object.fromEntries(Object.entries(SYNONYM_LIST).map(([k, v]) => [normalize(k), v.map(normalize)]));
   const INTENTS = Object.fromEntries(Object.entries(INTENT_LIST).map(([k, f]) => [normalize(k), f]));
+  // 今の季節の限定メニューは「季節限定」「冬」「winter」「期間限定」でも見つかるようにする
+  const seasonWords = () => {
+    const s = D.shop.season || {};
+    return ["季節限定", "期間限定", "限定", "seasonal", "limited", s.name, s.en?.name];
+  };
   const searchText = (i) => normalize([i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags,
     ...i.tags.map((x) => D.i18n?.en.tags[x]), D.categories.find((c) => c.id === i.cat)?.name,
-    D.categories.find((c) => c.id === i.cat)?.en].join(" "));
+    D.categories.find((c) => c.id === i.cat)?.en, ...(isSeasonal(i) ? seasonWords() : [])].join(" "));
   function matchesQuery(item, query) {
     const text = searchText(item);
     const whole = normalize(query);

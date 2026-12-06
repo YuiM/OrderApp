@@ -244,6 +244,7 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     old.exec("ALTER TABLE orders DROP COLUMN settled_at");
     old.exec("ALTER TABLE orders DROP COLUMN estimated_minutes");
     old.exec("UPDATE items SET price = 1500 WHERE id = 'p1'");
+    old.exec(`UPDATE items SET tags = '["季節限定"]' WHERE id = 'd4'`);
     old.exec(`INSERT INTO orders (public_id, order_no, business_date, mode, table_no, payment, status, total, tax, created_at, updated_at)
               VALUES ('x', 1, '2026-01-01', 'eatin', 1, 'レジでお支払い', 'served', 1000, 90, 'now', 'now')`);
     old.exec("PRAGMA user_version = 0");
@@ -255,7 +256,8 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM items WHERE seasons != '[]'").get().n, 23);
     assert.equal(db2.prepare("SELECT price FROM items WHERE id = 'p1'").get().price, 1500, "変更済みの価格は上書きしない");
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM orders").get().n, 1, "注文データは残る");
-    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 4);
+    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 5);
+    assert.equal(db2.prepare("SELECT tags FROM items WHERE id = 'd4'").get().tags, "[]", "通年のカンノーロから「季節限定」の札を外す");
     const orderCols = db2.prepare("PRAGMA table_info(orders)").all().map((c) => c.name);
     assert.ok(orderCols.includes("request_id") && orderCols.includes("settled_at") && orderCols.includes("estimated_minutes"));
     assert.equal(db2.prepare("SELECT allergens FROM items WHERE id = 's1'").get().allergens, '["卵","乳","小麦"]', "既存商品にもアレルギー情報が入る");

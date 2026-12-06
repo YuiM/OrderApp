@@ -95,7 +95,7 @@ CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -127,6 +127,8 @@ function migrate(db) {
       for (const it of ITEMS) upd.run(JSON.stringify(it.allergens || []), it.id);
     }
     if (version < 3) mergeChoiceAllergens(db);
+    // v5: 通年のカンノーロに付いていた「季節限定」の札を外す（お店が札を変えていたら触らない）
+    if (version < 5) db.prepare("UPDATE items SET tags = '[]' WHERE id = ? AND tags = ?").run("d4", JSON.stringify(["季節限定"]));
     // 初期メニューの追加分は、版が上がったときだけ投入する
     if (version < DB_VERSION) {
       seed(db);
