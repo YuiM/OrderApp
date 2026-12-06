@@ -22,6 +22,7 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
@@ -187,7 +188,8 @@ export function createApp({
 
   function serveStatic(req, res, pathname) {
     if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "Method Not Allowed");
-    const alias = { "/": "/index.html", "/kitchen": "/kitchen.html" };
+    // ブラウザが自動で取りに来る /favicon.ico には、お店のアイコン（SVG）を返す
+    const alias = { "/": "/index.html", "/kitchen": "/kitchen.html", "/favicon.ico": "/icon.svg" };
     let rel = alias[pathname] || pathname;
     try { rel = decodeURIComponent(rel); } catch { throw new HttpError(400, "URLが不正です"); }
     if (rel.includes("\0")) throw new HttpError(400, "URLが不正です");

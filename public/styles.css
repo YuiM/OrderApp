@@ -296,7 +296,8 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .pay-note { margin: 4px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--text); font-size: 13.5px; }
 .sum-row { display: flex; justify-content: space-between; padding: 4px 0; color: var(--muted); font-size: 14px; }
 .sum-row.total { color: var(--text); font-size: 18px; font-weight: 800; border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 10px; }
-.remove-btn { font-size: 12px; color: var(--danger); padding: 4px 0; }
+/* 指で押しやすいよう、見た目はそのままで押せる範囲を 44px にする（iPhone で2回続けて押し損ねた） */
+.remove-btn { font-size: 13px; color: var(--danger); padding: 0 16px 0 0; min-height: 44px; margin: -10px 0; display: inline-flex; align-items: center; }
 
 /* Empty */
 .empty { text-align: center; padding: 60px 0 20px; color: var(--muted); }
@@ -344,11 +345,13 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .reorder-btn { font-size: 13px; font-weight: 700; color: var(--primary); padding: 6px 12px; border-radius: 10px; background: var(--primary-soft); }
 
 /* Toast */
+/* お知らせは画面の上（見出しのすぐ下）に出す。下のボタン（カート・注文確定・メニューに戻る）に重ならないように */
 .toast {
-  position: fixed; left: 50%; bottom: calc(90px + var(--safe-b)); z-index: 60;
-  transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
-  background: #222; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 14px;
-  transition: .25s; white-space: nowrap; max-width: calc(100% - 32px);
+  position: fixed; left: 50%; top: calc(var(--header-h) + var(--safe-t) + 8px); z-index: 60;
+  transform: translate(-50%, -12px); opacity: 0; pointer-events: none;
+  background: #222; color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 14px; line-height: 1.45;
+  transition: .25s; white-space: normal; overflow-wrap: anywhere; text-align: center;
+  width: max-content; max-width: calc(100% - 32px); box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 

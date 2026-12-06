@@ -121,7 +121,7 @@ window.I18N = {
     "d.name": "Name", "d.honorific": "{name}", "d.note": "Requests", "d.total": "Total (tax incl.)",
     "hist.title": "Order history", "hist.empty": "No orders yet", "hist.reorder": "Order again",
     "hist.eatin": "Dine in", "hist.takeout": "Takeout", "hist.status": "Order status",
-    "hist.sum.title": "Table {n}: today's orders", "hist.sum.count": "{n} orders, total (tax incl.)", "hist.sum.note": "Orders placed from this phone. Paid and cancelled orders are not included.",
+    "hist.sum.title": "Table {n}: today's orders", "hist.sum.count": "Orders: {n} · Total (tax incl.)", "hist.sum.note": "Orders placed from this phone. Paid and cancelled orders are not included.",
     "reorder.added": "Added to your cart", "reorder.skipped": "Added, except {n} unavailable item(s)",
     "status.received": "Received", "status.cooking": "Cooking", "status.ready": "Ready", "status.served": "Served", "status.cancelled": "Cancelled",
     "closed.paused": "We're very busy and have paused new orders for a moment. Thank you for waiting.",

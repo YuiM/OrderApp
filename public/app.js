@@ -904,6 +904,8 @@
   const TITLES = { menu: ["", ""] };
   function go(view, push = true) {
     if (view !== "done") stopLive();
+    // 前の画面のお知らせ（「カートに追加しました」など）を次の画面に持ち越さない
+    if (view !== state.view) { clearTimeout(toastTimer); $("#toast").classList.remove("show"); }
     state.view = view;
     for (const v of ["menu", "cart", "done", "history"]) $(`#${v}View`).hidden = v !== view;
     const title = view === "menu" ? TITLES.menu[0] : t({ cart: "cart.title", done: "hist.status", history: "hist.title" }[view]);
