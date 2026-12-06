@@ -18,6 +18,7 @@
     "images:illustrations": "node scripts/make-illustrations.js",
     "images:photos": "node --env-file-if-exists=.env scripts/generate-photos.js",
     "images:import": "node scripts/import-photos.js",
-    "load:lunch": "node scripts/load-lunch.js"
+    "load:lunch": "node scripts/load-lunch.js",
+    "persona:run": "node scripts/persona-run.js"
   }
 }

@@ -23,7 +23,7 @@ description: OrderApp の週1回のロードマップ作り。5人全員でペ�
 
 - `~/.cache/order-app-weekly/` の直近7日のレポート：注文の成功率、タップ数（最短・平均・最大）、サーバーエラー、ペルソナごとの「いちばん困ったこと」の推移
 - この1週間にマージした PR：`gh pr list --state merged --search "merged:>=YYYY-MM-DD" --json number,title,mergedAt`
-- [docs/backlog.md](../../../docs/backlog.md)：未着手の数と内訳、1週間で完了した数、長く残っている項目
+- [docs/backlog.md](../../../docs/backlog.md)：未着手の数と内訳、長く残っている項目。1週間で完了した数は [docs/backlog-done.md](../../../docs/backlog-done.md)
 - `gh run list --workflow security.yml --limit 5`、Dependabot の PR やアラート（`gh pr list --author app/dependabot`）
 - [docs/personas.md](../../../docs/personas.md)、[docs/research.md](../../../docs/research.md)、README の「導入前チェックリスト」
 - 必要なら、同じ種類のサービス（QR・テーブルオーダー、モバイルオーダー）の最近の動きを Web で調べる。調べたことには出典を付け、宣伝の数字はそう書く
