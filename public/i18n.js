@@ -3,7 +3,7 @@
 window.I18N = {
   ja: {
     "app.title": "モバイルオーダー",
-    "nav.back": "戻る", "nav.history": "注文履歴", "nav.call": "スタッフを呼ぶ", "nav.lang": "English",
+    "nav.back": "戻る", "nav.history": "注文履歴", "nav.call": "スタッフを呼ぶ", "call.short": "呼ぶ", "call.shortDone": "呼出済", "nav.lang": "English",
     "offline": "📡 オフラインです。電波の良い場所でお試しください",
     "mode.label": "受け取り方法", "mode.eatin": "🍽 店内飲食", "mode.takeout": "🛍 テイクアウト",
     "search.ph": "メニューを検索",
@@ -71,7 +71,7 @@ window.I18N = {
   },
   en: {
     "app.title": "Mobile Order",
-    "nav.back": "Back", "nav.history": "Order history", "nav.call": "Call staff", "nav.lang": "日本語",
+    "nav.back": "Back", "nav.history": "Order history", "nav.call": "Call staff", "call.short": "Call", "call.shortDone": "Called", "nav.lang": "日本語",
     "offline": "📡 You're offline. Please move to a spot with better signal.",
     "mode.label": "Dining option", "mode.eatin": "🍽 Dine in", "mode.takeout": "🛍 Takeout",
     "search.ph": "Search the menu",

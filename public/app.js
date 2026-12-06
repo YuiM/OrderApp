@@ -128,7 +128,10 @@
     for (const g of item.options) {
       for (const i of sel[g] || []) {
         const c = D.optionGroups[g].choices[i];
-        if (!all && c.default && c.price === 0) continue; // 既定値は省略して見やすく（確認シートでは全部出す）
+        // 「レギュラー」「普通」のような基本の量は省いて見やすく（確認シートでは全部出す）。
+        // 味や焼き加減のように、どれを選んでも同じ値段の選択肢は、既定でも何を選んだか分かるように出す
+        const isBase = c.default && c.price === 0 && D.optionGroups[g].choices.some((x) => x.price > 0);
+        if (!all && isBase) continue;
         parts.push(choiceName(g, i));
       }
     }
@@ -863,6 +866,8 @@
     btn.querySelector("[aria-hidden]").textContent = c ? "📣" : "🙋";
     const label = c ? t("call.status", { when: callWhen(c) }) : t("nav.call");
     btn.querySelector(".call-label").textContent = label;
+    // 「文字を大きく」のときは短い文字で出す（店名が切れないように。読み上げは aria-label の長い文）
+    btn.querySelector(".call-short").textContent = t(c ? "call.shortDone" : "call.short");
     btn.setAttribute("aria-label", label);
   }
   function openCall() {
@@ -1091,6 +1096,11 @@
     $$(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
     applyStatic();
     bind();
+    // ヘッダーの実際の高さ（説明が2行・文字を大きく など）に、カテゴリーの列やメッセージの位置を合わせる
+    const header = $(".app-header");
+    const setHeaderH = () => document.documentElement.style.setProperty("--header-full", `${header.offsetHeight}px`);
+    if ("ResizeObserver" in window) new ResizeObserver(setHeaderH).observe(header);
+    setHeaderH();
     history.replaceState({ view: "menu" }, "", location.pathname + location.search);
     go("menu", false);
     loadMenu();
