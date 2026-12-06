@@ -251,6 +251,8 @@
     // 料理名の語順が逆（「ハウスワイン（白）」）でも見つける
     白ワイン: ["ワイン白", "white wine"], 赤ワイン: ["ワイン赤", "red wine"], "white wine": ["ワイン白"], "red wine": ["ワイン赤"],
     シーフード: SEAFOOD, 魚介: SEAFOOD, 海鮮: SEAFOOD, seafood: SEAFOOD, 魚: ["鮮魚", "魚介", "fish"],
+    // かな入力で変換する前の読み（iPhone では変換前の文字で検索が走る）
+    ぎょかい: SEAFOOD, かいせん: SEAFOOD, さかな: ["鮮魚", "魚介", "fish"], あわ: ["スパークリング", "プロセッコ", "sparkling", "prosecco"],
     スープ: ["soup", "ミネストローネ"], soup: ["スープ", "minestrone"],
     泡: ["スパークリング", "プロセッコ", "sparkling", "prosecco"], スパークリング: ["プロセッコ", "sparkling"], sparkling: ["スパークリング", "prosecco"],
     カクテル: ["スプリッツ", "spritz"], cocktail: ["spritz"],
@@ -260,7 +262,7 @@
   const isAlcohol = (i) => i.cat === "drink" && /wine|beer|spritz|aperol|peroni|prosecco/i.test(i.en?.name || "");
   const isSoftDrink = (i) => i.cat === "drink" && !isAlcohol(i) && !/espresso|latte|coffee/i.test(i.en?.name || "");
   const INTENT_LIST = {
-    お酒: isAlcohol, 酒: isAlcohol, アルコール: isAlcohol, alcohol: isAlcohol, alcoholic: isAlcohol, booze: isAlcohol, 飲み放題: isAlcohol,
+    お酒: isAlcohol, 酒: isAlcohol, おさけ: isAlcohol, さけ: isAlcohol, アルコール: isAlcohol, alcohol: isAlcohol, alcoholic: isAlcohol, booze: isAlcohol, 飲み放題: isAlcohol,
     ノンアルコール: isSoftDrink, ノンアル: isSoftDrink, ソフトドリンク: isSoftDrink, "non-alcoholic": isSoftDrink, "soft drink": isSoftDrink, "no alcohol": isSoftDrink,
   };
   const SYNONYMS = Object.fromEntries(Object.entries(SYNONYM_LIST).map(([k, v]) => [normalize(k), v.map(normalize)]));
@@ -776,9 +778,26 @@
   }
 
   // ---------- 履歴 ----------
+  /** その日のテーブルごとの合計（この端末からの注文のうち、取り消し・会計済みを除く） */
+  function tableTotals() {
+    const today = state.history[0]?.businessDate;
+    const byTable = new Map();
+    for (const o of state.history) {
+      if (o.mode !== "eatin" || o.businessDate !== today || o.status === "cancelled" || o.settledAt) continue;
+      const s = byTable.get(o.tableNo) || { tableNo: o.tableNo, count: 0, total: 0 };
+      s.count++; s.total += o.total;
+      byTable.set(o.tableNo, s);
+    }
+    return [...byTable.values()];
+  }
   function renderHistory() {
     $("#historyEmpty").hidden = state.history.length > 0;
-    $("#historyList").innerHTML = state.history.map((o, idx) => {
+    const sums = tableTotals().map((s) => `<div class="card history-sum" role="status">
+        <div class="h-sum-title">${esc(t("hist.sum.title", { n: s.tableNo }))}</div>
+        <div class="h-sum-row"><span>${esc(t("hist.sum.count", { n: s.count }))}</span><span class="price">${yen(s.total)}</span></div>
+        <div class="h-sum-note">${esc(t("hist.sum.note"))}</div>
+      </div>`).join("");
+    $("#historyList").innerHTML = sums + state.history.map((o, idx) => {
       const d = new Date(o.createdAt);
       const date = `${d.getMonth() + 1}/${d.getDate()} ${hm(d)}`;
       const names = o.lines.map((l) => `${lineName(l)} ×${l.qty}`).join(EN() ? ", " : "、");
