@@ -15,7 +15,7 @@
   --danger: #b8361f;
   --radius: 16px;
   --shadow: 0 1px 2px rgba(60, 35, 20, .06), 0 4px 14px rgba(60, 35, 20, .07);
-  --header-h: 56px;
+  --header-h: 56px; /* 最小の高さ。実際の高さ（説明が2行のときなど）は app.js が --header-full に入れる */
   --season: #c2602a;
   --font-body: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
   /* 見出し・値段：端末にあるセリフ体と明朝体（外部フォントは読み込まない） */
@@ -70,7 +70,11 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 }
 .header-title { flex: 1; min-width: 0; padding-left: 4px; }
 .shop-name { font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.shop-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 店名の下の説明（支店・営業時間・季節）は、切らずに2行まで折り返す（B-007） */
+.shop-sub {
+  font-size: 12px; color: var(--muted); overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
 .icon-btn {
   width: 40px; height: 40px; border-radius: 50%;
   display: grid; place-items: center; flex-shrink: 0;
@@ -109,7 +113,7 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 
 /* Category tabs */
 .category-tabs {
-  position: sticky; top: calc(var(--header-h) + var(--safe-t)); z-index: 10;
+  position: sticky; top: var(--header-full, calc(var(--header-h) + var(--safe-t))); z-index: 10;
   display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
   margin: 12px -16px 0; padding: 10px 16px;
   background: var(--bg);
@@ -123,7 +127,7 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .cat-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 
 /* Menu */
-.cat-section { scroll-margin-top: calc(var(--header-h) + 64px); }
+.cat-section { scroll-margin-top: calc(var(--header-full, calc(var(--header-h) + var(--safe-t))) + 64px); }
 .cat-heading { font-size: 18px; margin: 18px 0 10px; }
 .menu-grid { display: grid; gap: 10px; }
 .menu-item {
@@ -347,7 +351,7 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 /* Toast */
 /* お知らせは画面の上（見出しのすぐ下）に出す。下のボタン（カート・注文確定・メニューに戻る）に重ならないように */
 .toast {
-  position: fixed; left: 50%; top: calc(var(--header-h) + var(--safe-t) + 8px); z-index: 60;
+  position: fixed; left: 50%; top: calc(var(--header-full, calc(var(--header-h) + var(--safe-t))) + 8px); z-index: 60;
   transform: translate(-50%, -12px); opacity: 0; pointer-events: none;
   background: #222; color: #fff; padding: 10px 16px; border-radius: 14px; font-size: 14px; line-height: 1.45;
   transition: .25s; white-space: normal; overflow-wrap: anywhere; text-align: center;
@@ -410,8 +414,8 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 @media (prefers-color-scheme: dark) { .notice:not(.offline) { background: #3a3220; color: #f6dc95; } }
 
 /* Allergen filter */
-.tools { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
-.tools::-webkit-scrollbar { display: none; }
+/* 文字を大きくしても画面の外に隠れないよう、入りきらないボタンは次の行に回す（B-015） */
+.tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .tool {
   flex-shrink: 0; min-height: 40px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line);
   background: var(--surface); font-size: 13.5px; font-weight: 600; color: var(--text); white-space: nowrap;
@@ -450,6 +454,11 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .call-btn.called { background: var(--accent); color: #fff; }
 .call-pending { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--text); font-size: 14px; font-weight: 600; }
 @media (max-width: 360px) { .call-label { display: none; } .call-btn { font-size: 18px; padding: 6px 9px; } }
+.call-short { display: none; }
+/* 文字を大きくしたとき：ボタンを短くして、店名と説明に幅を回す（B-007） */
+html[data-text="large"] .call-label { display: none; }
+html[data-text="large"] .call-short { display: inline; }
+html[data-text="large"] .call-btn { padding: 6px 9px; }
 .call-sheet .sheet-body { padding-top: 14px; }
 .call-reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .call-reason {
