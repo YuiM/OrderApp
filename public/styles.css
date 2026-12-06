@@ -296,7 +296,8 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .pay-note { margin: 4px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--text); font-size: 13.5px; }
 .sum-row { display: flex; justify-content: space-between; padding: 4px 0; color: var(--muted); font-size: 14px; }
 .sum-row.total { color: var(--text); font-size: 18px; font-weight: 800; border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 10px; }
-.remove-btn { font-size: 12px; color: var(--danger); padding: 4px 0; }
+/* 指で押しやすいよう、見た目はそのままで押せる範囲を 44px にする（iPhone で2回続けて押し損ねた） */
+.remove-btn { font-size: 13px; color: var(--danger); padding: 0 16px 0 0; min-height: 44px; margin: -10px 0; display: inline-flex; align-items: center; }
 
 /* Empty */
 .empty { text-align: center; padding: 60px 0 20px; color: var(--muted); }
