@@ -323,6 +323,18 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .done-detail .line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .done-detail .line span:first-child { min-width: 0; }
 
+/* 注文前の確認シート */
+.confirm-detail { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 15px; }
+.confirm-detail .line { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.confirm-detail .line span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.confirm-detail .line span:last-child { white-space: nowrap; }
+.confirm-detail hr { border: 0; border-top: 1px dashed var(--line); margin: 8px 0; }
+.confirm-detail .confirm-count { color: var(--muted); font-size: 13px; border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 8px; }
+.confirm-detail .confirm-total { font-weight: 800; font-size: 18px; }
+/* 上に「注文する」、下に「戻って直す」。カートの「注文内容を確認する」と同じ位置は「戻って直す」にし、二度押しで送られないようにする */
+.confirm-footer { flex-direction: column-reverse; align-items: stretch; }
+.confirm-footer .btn { width: 100%; }
+
 /* History */
 .history-card .h-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .history-card .h-no { font-weight: 800; font-size: 16px; }
