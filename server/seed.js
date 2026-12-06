@@ -162,7 +162,7 @@ const ITEM_LIST = [
   { id: "d3", cat: "dolce", name: "ジェラート", price: 520, emoji: "🍨", color: "#e2efd5",
     desc: "シチリア仕込みの自家製ジェラート。", kcal: 220, tags: [], options: ["gelatoFlavor"] },
   { id: "d4", cat: "dolce", name: "カンノーロ", price: 620, emoji: "🥐", color: "#fcecd2",
-    desc: "リコッタクリームを詰めたシチリアの伝統菓子。", kcal: 340, tags: ["季節限定"], options: [], soldOut: true },
+    desc: "リコッタクリームを詰めたシチリアの伝統菓子。", kcal: 340, tags: [], options: [], soldOut: true },
 
   // ドリンク
   { id: "w1", cat: "drink", name: "ハウスワイン（赤）", price: 680, emoji: "🍷", color: "#f3dbe0",
