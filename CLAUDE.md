@@ -57,7 +57,7 @@ GitHub の設定（ブランチ保護など）の変更や、費用がかかる�
 ## 定期作業
 
 - 毎週月曜 3:00（日本時間）：GitHub Actions で ZAP の本格スキャン（`security.yml`）
-- 毎日 9・12・16時：4アプリ共通の定期タスク `gitapp-daily-improve` が、共通スキル `daily-improve`（`/Users/yuichiromori/GitApp/.claude/skills/daily-improve/`）で毎日の改善を1周回す。月曜 9時の回は週の見直し（5人全員のテストと、`product-roadmap` でのロードマップ更新）
+- 毎日1回：4アプリ共通の定期タスク `gitapp-daily-improve` が、共通スキル `daily-improve`（`/Users/yuichiromori/GitApp/.claude/skills/daily-improve/`）で毎日の改善を1周回す。土曜の回は週の振り返り（5人全員のテスト、`product-roadmap` でのロードマップ更新、`lunch-rush-test`、スキルの改善）。日程は共通 CLAUDE.md
 - 4アプリ共通の決まりは `/Users/yuichiromori/GitApp/CLAUDE.md`
 
 ## 自動改善（スキル）
