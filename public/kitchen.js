@@ -103,6 +103,12 @@
       loadBills();
       if (state.tab === "history") loadHistory();
     });
+    // お客様が調理前に取り消した注文（B-017）。ボードからは "updated" で消えるので、気づけるように知らせる
+    es.addEventListener("customerCancelled", (ev) => {
+      const c = JSON.parse(ev.data);
+      chime();
+      toast(`↩️ No.${pad(c.orderNo)}（${c.mode === "eatin" ? `${Number(c.tableNo)}番テーブル` : "テイクアウト"}）をお客様が取り消しました`);
+    });
     es.addEventListener("bills", () => loadBills());
     es.addEventListener("call", (ev) => {
       const c = JSON.parse(ev.data);
