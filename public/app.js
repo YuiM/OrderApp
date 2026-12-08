@@ -244,6 +244,8 @@
   const CHEESE = ["チーズ", "モッツァレラ", "フォルマッジ", "パルミジャーノ", "ペコリーノ", "マスカルポーネ", "リコッタ", "ブッラータ",
     "cheese", "mozzarella", "formaggi", "parmigiano", "parmesan", "pecorino", "mascarpone", "ricotta", "burrata"];
   const WARM = ["温か", "温め", "煮込", "スープ", "ホットワイン", "warm", "stew", "braise", "soup", "mulled"];
+  const PORK = ["サラミ", "生ハム", "ベーコン", "グアンチャーレ", "パンチェッタ", "salami", "prosciutto", "bacon", "guanciale", "pancetta", "pork"];
+  const MEAT = ["肉", "牛", "鶏", "ラグー", "ステーキ", ...PORK, "beef", "chicken", "steak", "ragu", "meat"];
   const SYNONYM_LIST = {
     ピザ: ["ピッツァ", "pizza"], pizza: ["ピッツァ"],
     ビール: ["beer"], beer: ["ビール"],
@@ -266,13 +268,19 @@
     スープ: ["soup", "ミネストローネ"], soup: ["スープ", "minestrone"],
     泡: ["スパークリング", "プロセッコ", "sparkling", "prosecco"], スパークリング: ["プロセッコ", "sparkling"], sparkling: ["スパークリング", "prosecco"],
     カクテル: ["スプリッツ", "spritz"], cocktail: ["spritz"],
+    // 「肉」「meat」：料理名・説明に出てくる肉の言い方で探す（B-030）
+    肉: MEAT, にく: MEAT, お肉: MEAT, meat: MEAT, 豚: PORK, ぶた: PORK, 豚肉: PORK, pork: PORK,
   };
   // 「お酒」「ノンアルコール」のように、言葉ではなく飲み物の種類で探すもの。
   // 「alcohol」がレモネードの「Non-alcoholic」に当たるのを防ぐため、文字の一致ではなく判定で選ぶ
   const isAlcohol = (i) => i.cat === "drink" && /wine|beer|spritz|aperol|peroni|prosecco/i.test(i.en?.name || "");
   const isSoftDrink = (i) => i.cat === "drink" && !isAlcohol(i) && !/espresso|latte|coffee/i.test(i.en?.name || "");
+  const isStarter = (i) => i.cat === "antipasto";
   const INTENT_LIST = {
     お酒: isAlcohol, 酒: isAlcohol, おさけ: isAlcohol, さけ: isAlcohol, アルコール: isAlcohol, alcohol: isAlcohol, alcoholic: isAlcohol, booze: isAlcohol, 飲み放題: isAlcohol,
+    // 「おつまみ」「starter」：前菜（アンティパスト）を探している（B-030）
+    おつまみ: isStarter, つまみ: isStarter, 前菜: isStarter, ぜんさい: isStarter, 小皿: isStarter,
+    starter: isStarter, starters: isStarter, appetizer: isStarter, appetizers: isStarter, snack: isStarter, snacks: isStarter,
     ノンアルコール: isSoftDrink, ノンアル: isSoftDrink, ソフトドリンク: isSoftDrink, "non-alcoholic": isSoftDrink, "soft drink": isSoftDrink, "no alcohol": isSoftDrink,
   };
   const SYNONYMS = Object.fromEntries(Object.entries(SYNONYM_LIST).map(([k, v]) => [normalize(k), v.map(normalize)]));
@@ -761,6 +769,8 @@
     if (!o) return;
     const cancelled = o.status === "cancelled";
     $(".done").classList.toggle("cancelled", cancelled);
+    // 取り消しのときは ✓ ではなく ✕ を出す（完了に見えないように。B-031）
+    $("#doneIcon path").setAttribute("d", cancelled ? "M18 18l16 16M34 18L18 34" : "M15 27l7 7 15-16");
     $("#doneOrderNo").textContent = pad(o.orderNo);
     const msg = {
       received: ["done.thanks", "done.confirming"],
@@ -781,6 +791,7 @@
     $("#doneEta").hidden = !showEta;
     if (showEta) $("#doneEta").textContent = t("done.eta", { n: o.estimatedMinutes, time: hm(new Date(created.getTime() + o.estimatedMinutes * 60000)) });
 
+    renderCancel();
     $("#doneDetail").innerHTML = `
       <div class="line"><span>${t(o.mode === "eatin" ? "d.eatin" : "d.takeout")}</span><span>${o.mode === "eatin" ? esc(t("d.table", { n: o.tableNo })) : esc(t("d.pickup", { t: o.pickupTime === "できあがり次第" && EN() ? "ASAP" : o.pickupTime }))}</span></div>
       <div class="line"><span>${t("d.time")}</span><span>${hm(created)}</span></div>
@@ -790,6 +801,45 @@
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">
       ${o.lines.map((l) => { const op = lineOpts(l); return `<div class="line"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
       <div class="line" style="font-weight:800;font-size:16px;margin-top:6px"><span>${t("d.total")}</span><span>${yen(o.total)}</span></div>`;
+  }
+
+  // ---------- お客様による取り消し（B-017） ----------
+  // 調理が始まる前（受付済み）だけ出す。1回目のタップでは送らず、注文番号と金額を見せてもう一度確かめる
+  const cancelState = { askingFor: null, sending: false };
+  function renderCancel() {
+    const o = state.current;
+    const can = !!o && o.status === "received" && !o.settledAt;
+    if (!can || cancelState.askingFor !== o.publicId) cancelState.askingFor = null;
+    $("#doneCancel").hidden = !can;
+    const asking = !!cancelState.askingFor;
+    $("#doneCancelBtn").hidden = asking;
+    $("#doneCancelConfirm").hidden = !asking;
+    if (asking) $("#doneCancelAsk").textContent = t("cancel.ask", { no: pad(o.orderNo), total: yen(o.total) });
+    $("#doneCancelYes").disabled = cancelState.sending;
+    $("#doneCancelYes").textContent = t(cancelState.sending ? "cancel.sending" : "cancel.yes");
+  }
+  async function cancelOrder() {
+    const o = state.current;
+    if (!o || cancelState.sending) return;
+    cancelState.sending = true;
+    renderCancel();
+    try {
+      const updated = await api(`/api/orders/${encodeURIComponent(o.publicId)}/cancel`, { method: "POST" });
+      state.history = state.history.map((h) => (h.publicId === updated.publicId ? updated : h));
+      save();
+      if (state.current?.publicId === updated.publicId) state.current = updated;
+      cancelState.askingFor = null;
+      vibrate(30);
+      toast(t("cancel.done"));
+    } catch (e) {
+      cancelState.askingFor = null;
+      toast(e.message);
+      // 調理が始まっていた場合などは、最新の状態を取り直して表示する
+      try { const latest = await api(`/api/orders/${encodeURIComponent(o.publicId)}`); if (state.current?.publicId === latest.publicId) state.current = latest; } catch { /* 表示はそのまま */ }
+    } finally {
+      cancelState.sending = false;
+      renderOrder();
+    }
   }
 
   // ---------- 履歴 ----------
@@ -1052,6 +1102,9 @@
 
     $("#cartBarBtn").onclick = () => (state.view === "cart" ? openConfirm() : go("cart"));
     $("#confirmBack").onclick = closeSheet;
+    $("#doneCancelBtn").onclick = () => { cancelState.askingFor = state.current?.publicId || null; renderCancel(); $("#doneCancelNo").focus(); };
+    $("#doneCancelNo").onclick = () => { cancelState.askingFor = null; renderCancel(); $("#doneCancelBtn").focus(); };
+    $("#doneCancelYes").onclick = cancelOrder;
     $("#confirmSend").onclick = () => { closeSheet(); placeOrder(); };
     $("#backBtn").onclick = () => (history.length > 1 && history.state?.view !== "menu" ? history.back() : go("menu"));
     $("#historyBtn").onclick = () => go("history");

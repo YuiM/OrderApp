@@ -152,6 +152,67 @@ test("キッチンで状態を進めるとお客様側に反映される", async
   assert.equal(view.status, "cooking");
 });
 
+test("お客様は調理が始まる前なら注文を取り消せる（B-017）", async () => {
+  const created = (await req("/api/orders", { method: "POST", body: validOrder({ tableNo: 7 }) })).body;
+  const before = (await req("/api/kitchen/summary", { key: KEY })).body;
+
+  const res = await req(`/api/orders/${created.publicId}/cancel`, { method: "POST" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.status, "cancelled");
+  assert.equal(res.body.id, undefined, "内部IDは返さない");
+
+  // もう一度送っても同じ結果（通信が切れて再送したとき）
+  const again = await req(`/api/orders/${created.publicId}/cancel`, { method: "POST" });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.status, "cancelled");
+
+  // キッチンの進行中の一覧から消え、売上にも入らない
+  const active = (await req("/api/kitchen/orders", { key: KEY })).body;
+  assert.ok(!active.some((o) => o.publicId === created.publicId));
+  const after = (await req("/api/kitchen/summary", { key: KEY })).body;
+  assert.equal(after.cancelled, before.cancelled + 1);
+  assert.equal(after.sales, before.sales - created.total);
+});
+
+test("調理が始まった注文・存在しない注文は、お客様からは取り消せない（B-017）", async () => {
+  const created = (await req("/api/orders", { method: "POST", body: validOrder({ tableNo: 9 }) })).body;
+  const target = (await req("/api/kitchen/orders", { key: KEY })).body.find((o) => o.publicId === created.publicId);
+  await req(`/api/kitchen/orders/${target.id}`, { method: "PATCH", key: KEY, body: { status: "cooking" } });
+
+  const res = await req(`/api/orders/${created.publicId}/cancel`, { method: "POST" });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.code, "order_not_cancellable");
+  assert.equal((await req(`/api/orders/${created.publicId}`)).body.status, "cooking");
+
+  const missing = await req("/api/orders/00000000-0000-4000-8000-000000000000/cancel", { method: "POST" });
+  assert.equal(missing.status, 404);
+  const wrongMethod = await req(`/api/orders/${created.publicId}/cancel`);
+  assert.equal(wrongMethod.status, 404);
+});
+
+test("お客様が取り消すと、キッチンに知らせが届く（B-017）", async () => {
+  const created = (await req("/api/orders", { method: "POST", body: validOrder({ tableNo: 11 }) })).body;
+  const ac = new AbortController();
+  const sse = await fetch(`${base}/api/kitchen/events`, { headers: { "X-Kitchen-Key": KEY }, signal: ac.signal });
+  const reader = sse.body.getReader();
+  const got = (async () => {
+    let buf = "";
+    const dec = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return null;
+      buf += dec.decode(value);
+      const m = buf.match(/event: customerCancelled\ndata: (.+)\n\n/);
+      if (m) return JSON.parse(m[1]);
+    }
+  })();
+  await new Promise((r) => setTimeout(r, 50));
+  await req(`/api/orders/${created.publicId}/cancel`, { method: "POST" });
+  const ev = await Promise.race([got, new Promise((r) => setTimeout(() => r(null), 2000))]);
+  ac.abort();
+  assert.deepEqual(ev, { orderNo: created.orderNo, mode: "eatin", tableNo: 11 });
+});
+
 test("品切れにすると注文できなくなり、戻すと注文できる", async () => {
   let r = await req("/api/kitchen/items/s1", { method: "PATCH", key: KEY, body: { soldOut: true } });
   assert.equal(r.status, 200);

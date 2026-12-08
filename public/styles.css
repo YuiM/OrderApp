@@ -324,6 +324,15 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .step i { width: 20px; height: 20px; border-radius: 50%; background: var(--line); border: 3px solid var(--bg); }
 .step.active { color: var(--primary); font-weight: 700; }
 .step.active i { background: var(--primary); }
+.done > .btn-primary { margin-bottom: 14px; }
+.btn-ghost { border: 1.5px solid var(--line); color: var(--text); background: var(--surface); }
+.btn-danger { background: var(--danger); color: #fff; }
+.done-cancel { margin-top: 4px; }
+.done-cancel-hint { margin-bottom: 8px; }
+.done-cancel-confirm { margin-top: 10px; padding: 12px; border-radius: 14px; border: 1.5px solid var(--danger); background: var(--surface); }
+.done-cancel-confirm p { margin: 0 0 10px; font-weight: 700; }
+.done-cancel-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.done-cancel-actions .btn { flex: 1 1 8em; }
 .done-detail { text-align: left; font-size: 14px; }
 .done-detail .line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .done-detail .line span:first-child { min-width: 0; }

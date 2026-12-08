@@ -135,8 +135,21 @@
         </div>
         <p class="eta-line" id="doneEta"></p>
         <p class="live" id="doneLive"></p>
-        <div class="card done-detail" id="doneDetail"></div>
+        <!-- iPhone の Safari では、画面の下の方は下のバーに隠れやすい（B-021）。主なボタンは注文内容より上に置く -->
         <button class="btn btn-primary block" data-go="menu" data-i18n="done.back">メニューに戻る</button>
+        <div class="card done-detail" id="doneDetail"></div>
+        <!-- 調理が始まる前なら取り消せる（B-017）。押し間違えないよう、注文内容の下に置き、もう一度確かめてから送る -->
+        <div class="done-cancel" id="doneCancel" hidden>
+          <p class="muted done-cancel-hint" id="doneCancelHint" data-i18n="cancel.hint">調理が始まる前なら、この注文を取り消せます</p>
+          <button class="btn btn-ghost block" id="doneCancelBtn" type="button" data-i18n="cancel.button">この注文を取り消す</button>
+          <div class="done-cancel-confirm" id="doneCancelConfirm" role="alert" hidden>
+            <p id="doneCancelAsk"></p>
+            <div class="done-cancel-actions">
+              <button class="btn btn-ghost" id="doneCancelNo" type="button" data-i18n="cancel.no">取り消さない</button>
+              <button class="btn btn-danger" id="doneCancelYes" type="button" data-i18n="cancel.yes">取り消す</button>
+            </div>
+          </div>
+        </div>
       </div>
     </main>
 

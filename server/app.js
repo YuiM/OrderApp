@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  HttpError, getMenu, setSoldOut, createOrder, getOrderByPublicId, toCustomerView,
+  HttpError, getMenu, setSoldOut, createOrder, getOrderByPublicId, toCustomerView, cancelByCustomer,
   listOrders, updateStatus, summary, setSeasonMode, getOrdering, setOrdering,
   listBills, settleOrders, createSession, checkSession, deleteSession, businessDate,
   createCall, listOpenCalls, handleCall,
@@ -255,6 +255,15 @@ export function createApp({
         return send(client, "status", toCustomerView(order));
       }
       if (m === "GET") return json(req, res, 200, toCustomerView(order));
+    }
+    if (m === "POST" && (match = p.match(/^\/api\/orders\/([0-9a-f-]{36})\/cancel$/))) {
+      const { order, changed } = cancelByCustomer(db, match[1], now);
+      if (changed) {
+        logger.info("order cancelled by customer", { no: order.orderNo, mode: order.mode, table: order.tableNo });
+        publishOrder(order, "updated");
+        toKitchen("customerCancelled", { orderNo: order.orderNo, mode: order.mode, tableNo: order.tableNo });
+      }
+      return json(req, res, 200, toCustomerView(order));
     }
 
     if (m === "POST" && p === "/api/calls") {

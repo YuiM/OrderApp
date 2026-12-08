@@ -394,6 +394,22 @@ export function updateStatus(db, id, status, now = new Date()) {
   return getOrderById(db, id);
 }
 
+/**
+ * お客様による取り消し（B-017）。調理が始まる前（受付済み）だけ取り消せる。
+ * 注文の publicId（推測できない UUID）を持っている人＝注文した端末だけが呼べる。
+ * すでに取り消し済みなら、そのまま返す（通信が切れて再送したときも同じ結果にする）。
+ */
+export function cancelByCustomer(db, publicId, now = new Date()) {
+  const order = getOrderByPublicId(db, publicId);
+  if (!order) throw new HttpError(404, "注文が見つかりません", "order_not_found");
+  if (order.status === "cancelled") return { order, changed: false };
+  if (order.status !== "received" || order.settledAt) {
+    throw new HttpError(409, "調理が始まったため、この注文は取り消せません。スタッフにお声がけください", "order_not_cancellable");
+  }
+  db.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'received'").run(now.toISOString(), order.id);
+  return { order: getOrderById(db, order.id), changed: true };
+}
+
 export function summary(db, date = businessDate()) {
   const row = db.prepare(`SELECT
       COUNT(*) AS orders,

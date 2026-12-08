@@ -110,6 +110,15 @@ paths:
       summary: 注文状況のリアルタイム配信（SSE）
       parameters: [{ $ref: "#/components/parameters/PublicId" }]
       responses: { "200": { description: text/event-stream } }
+  /api/orders/{publicId}/cancel:
+    post:
+      summary: お客様による取り消し（調理が始まる前＝受付済みのときだけ）
+      description: 取り消し済みの注文にもう一度送ると、同じ注文をそのまま返す。キッチンには SSE の customerCancelled で知らせる
+      parameters: [{ $ref: "#/components/parameters/PublicId" }]
+      responses:
+        "200": { description: 取り消した注文 }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "調理が始まっている・会計済み（code: order_not_cancellable）", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/calls:
     post:
       summary: スタッフ呼び出し
