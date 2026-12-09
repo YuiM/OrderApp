@@ -23,6 +23,8 @@
     ordering: null,
     bills: [],
     calls: [],
+    cancels: [], // お客様が取り消した注文の知らせ（スタッフが「確認」を押すまで残す。B-033）
+    focus: null, // 「いま作るもの」で選んだ料理（itemId）。その料理を含む注文だけを目立たせる
   };
   let es = null;
 
@@ -106,8 +108,12 @@
     // お客様が調理前に取り消した注文（B-017）。ボードからは "updated" で消えるので、気づけるように知らせる
     es.addEventListener("customerCancelled", (ev) => {
       const c = JSON.parse(ev.data);
+      const where = c.mode === "eatin" ? `${Number(c.tableNo)}番テーブル` : "テイクアウト";
       chime();
-      toast(`↩️ No.${pad(c.orderNo)}（${c.mode === "eatin" ? `${Number(c.tableNo)}番テーブル` : "テイクアウト"}）をお客様が取り消しました`);
+      toast(`↩️ No.${pad(c.orderNo)}（${where}）をお客様が取り消しました`);
+      // トーストを見逃しても分かるように、「確認」を押すまで盤面の上に残す
+      state.cancels.push({ key: `${Date.now()}-${c.orderNo}`, orderNo: Number(c.orderNo), where, at: new Date().toISOString() });
+      renderCancels();
     });
     es.addEventListener("bills", () => loadBills());
     es.addEventListener("call", (ev) => {
@@ -185,6 +191,17 @@
         <button class="kbtn small go-ready" data-call="${c.id}">対応済み</button>
       </div>`).join("");
   }
+  function renderCancels() {
+    const bar = $("#cancelsBar");
+    bar.hidden = state.cancels.length === 0;
+    bar.innerHTML = state.cancels.map((c) => `
+      <div class="cancel-chip">
+        <span class="call-what">↩️ <b>No.${pad(c.orderNo)}</b>（${esc(c.where)}）をお客様が取り消しました。作らないでください</span>
+        <span class="call-ago">${hm(c.at)}</span>
+        <button class="kbtn small" data-cancel-ack="${esc(c.key)}">確認</button>
+      </div>`).join("");
+  }
+
   async function handleCall(btn) {
     btn.disabled = true;
     try {
@@ -218,10 +235,12 @@
       ? `<span class="t-where">🍽 ${o.tableNo}番</span>`
       : `<span class="t-where takeout">🛍 ${esc(o.pickupTime)}</span>`;
     const next = NEXT[o.status];
-    return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""}" aria-label="注文 ${pad(o.orderNo)}">
+    const hasFocus = state.focus != null && o.lines.some((l) => (l.itemId || l.name) === state.focus);
+    const focusCls = state.focus == null ? "" : hasFocus ? "match" : "dim";
+    return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""} ${focusCls}" aria-label="注文 ${pad(o.orderNo)}">
       <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
       ${o.customerName ? `<div class="t-meta">${esc(o.customerName)} 様</div>` : ""}
-      <ul class="t-lines">${o.lines.map((l) => `<li><span class="q">×${l.qty}</span><span>${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span></li>`).join("")}</ul>
+      <ul class="t-lines">${o.lines.map((l) => `<li class="${state.focus != null && (l.itemId || l.name) === state.focus ? "hit" : ""}"><span class="q">×${l.qty}</span><span>${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span></li>`).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">
         ${BACK[o.status] ? `<button class="kbtn link" data-id="${o.id}" data-to="${BACK[o.status]}">戻す</button>` : ""}
@@ -231,7 +250,23 @@
     </article>`;
   }
 
+  // 「いま作るもの」：新規受付と調理中を料理ごとに合計する（B-009）。数えるのは kitchen-tally.js
+  function renderTally() {
+    const list = window.kitchenTally ? window.kitchenTally([...state.orders.values()]) : [];
+    if (state.focus != null && !list.some((t) => t.itemId === state.focus)) state.focus = null; // その料理が無くなったら解除
+    $("#tally").hidden = list.length === 0;
+    $("#tallyList").innerHTML = list.map((t) => {
+      const on = t.itemId === state.focus;
+      const split = [t.received ? `新規${t.received}` : "", t.cooking ? `調理中${t.cooking}` : ""].filter(Boolean).join("・");
+      const opts = t.options.length ? `<span class="tally-opt">${t.options.map((x) => `${esc(x.label)} ×${x.qty}`).join("／")}</span>` : "";
+      return `<button type="button" class="tally-chip ${on ? "on" : ""}" data-tally="${esc(t.itemId)}" aria-pressed="${on}">
+        <span class="tally-name">${esc(t.emoji)} ${esc(t.name)}</span><b class="tally-qty">×${t.total}</b>
+        <span class="tally-split">${split}</span>${opts}</button>`;
+    }).join("");
+  }
+
   function renderBoard() {
+    renderTally();
     const groups = { received: [], cooking: [], ready: [] };
     for (const o of state.orders.values()) groups[o.status]?.push(o);
     for (const [s, list] of Object.entries(groups)) {
@@ -247,7 +282,7 @@
     const id = Number(btn.dataset.id);
     const to = btn.dataset.to;
     const o = state.orders.get(id);
-    if (btn.dataset.confirm && !confirm(`No.${pad(o?.orderNo ?? 0)} の注文を取り消しますか？\nお客様の画面にも「キャンセル」と表示されます。`)) return;
+    if (btn.dataset.confirm && !confirm(`No.${pad(o?.orderNo ?? 0)} の注文を取り消しますか？\nお客様の画面にも「取り消されました」と表示されます。`)) return;
     btn.disabled = true;
     try {
       const updated = await api(`/api/kitchen/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status: to }) });
@@ -456,6 +491,10 @@
     if (s) return settle(s, !s.dataset.unsettle);
     const c = e.target.closest("button[data-call]");
     if (c) return handleCall(c);
+    const t = e.target.closest("button[data-tally]");
+    if (t) { state.focus = state.focus === t.dataset.tally ? null : t.dataset.tally; return renderBoard(); }
+    const a = e.target.closest("button[data-cancel-ack]");
+    if (a) { state.cancels = state.cancels.filter((x) => x.key !== a.dataset.cancelAck); return renderCancels(); }
   });
   $("#itemsList").addEventListener("change", (e) => { if (e.target.dataset.item) toggleItem(e.target); });
   $("#seasonSwitch").addEventListener("click", async (e) => {

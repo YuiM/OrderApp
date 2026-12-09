@@ -44,9 +44,14 @@
 
     <div class="paused-banner" id="pausedBanner" role="status" hidden></div>
     <section class="calls-bar" id="callsBar" aria-live="polite" hidden></section>
+    <section class="cancels-bar" id="cancelsBar" aria-live="polite" hidden></section>
     <main class="k-main">
       <!-- 注文ボード -->
       <section id="boardTab" class="board">
+        <div class="tally" id="tally" aria-label="いま作るもの（新規受付と調理中の合計）" hidden>
+          <div class="tally-head"><strong>いま作るもの</strong><span class="tally-sub">新規受付＋調理中の合計。押すと、その料理の注文だけを目立たせます</span></div>
+          <div class="tally-list" id="tallyList"></div>
+        </div>
         <div class="col" data-col="received">
           <h2><span class="dot received"></span>新規受付 <b id="cnt-received">0</b></h2>
           <div class="col-body" id="col-received"></div>
@@ -94,6 +99,7 @@
   </div>
 
   <div class="ktoast" id="toast" role="status" aria-live="polite"></div>
+  <script src="kitchen-tally.js"></script>
   <script src="kitchen.js"></script>
 </body>
 </html>
