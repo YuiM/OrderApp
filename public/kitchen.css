@@ -61,7 +61,24 @@ button { cursor: pointer; border: 0; background: none; }
 .k-main { flex: 1; overflow: auto; padding: 14px 16px; }
 
 /* Board */
-.board { display: grid; grid-template-columns: repeat(3, minmax(280px, 1fr)); gap: 14px; height: 100%; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(280px, 1fr)); grid-template-rows: auto minmax(0, 1fr); gap: 14px; height: 100%; }
+.board:has(> .tally[hidden]) { row-gap: 0; }
+.board > .col { grid-row: 2; }
+
+/* いま作るもの（B-009）：新規受付と調理中の料理ごとの合計 */
+.tally { grid-row: 1; grid-column: 1 / -1; background: var(--panel); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
+.tally-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.tally-sub { color: var(--muted); font-size: 12px; }
+.tally-list { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; max-height: 176px; overflow-y: auto; }
+.tally-chip { display: grid; grid-template-columns: auto auto; column-gap: 10px; align-items: baseline; text-align: left; background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 6px 12px; min-height: 44px; cursor: pointer; }
+.tally-chip.on { border-color: var(--yellow); background: #4a3f22; }
+.tally-name { font-weight: 700; font-size: 15px; }
+.tally-qty { font-size: 20px; color: var(--yellow); font-variant-numeric: tabular-nums; }
+.tally-split, .tally-opt { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.tally-opt { color: var(--orange); }
+.ticket.dim { opacity: .35; }
+.ticket.match { box-shadow: 0 0 0 2px var(--yellow); }
+.t-lines li.hit { background: #4a3f22; border-radius: 6px; margin: 0 -4px; padding: 0 4px; }
 .col { background: var(--panel); border-radius: var(--radius); display: flex; flex-direction: column; min-height: 0; }
 .col h2 { margin: 0; padding: 12px 14px; font-size: 15px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
 .col h2 b { margin-left: auto; background: var(--card); border-radius: 999px; padding: 0 10px; font-size: 13px; }
@@ -135,6 +152,10 @@ button { cursor: pointer; border: 0; background: none; }
 .call-what { font-size: 15px; }
 .call-ago { font-size: 12px; opacity: .85; }
 .call-chip .kbtn { background: #fff; color: #1e1b1a; border-color: #fff; }
+/* お客様が取り消した注文（B-033）。「確認」を押すまで残す */
+.cancels-bar { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 16px; background: #2f2a3d; border-bottom: 1px solid var(--line); }
+.cancel-chip { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 999px; background: #6b5bd6; color: #fff; animation: pop .3s; }
+.cancel-chip .kbtn { background: #fff; color: #1e1b1a; border-color: #fff; }
 .elapsed small { margin-left: 4px; opacity: .8; }
 
 /* Bills */
@@ -187,11 +208,16 @@ button { cursor: pointer; border: 0; background: none; }
   .k-main { padding: 10px 12px; }
   .board { grid-template-columns: repeat(3, 86%); overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -12px; padding: 0 12px; }
   .col { scroll-snap-align: start; }
+  .tally { position: sticky; left: 0; width: calc(100vw - 24px); }
+  .tally-list { flex-wrap: nowrap; overflow-x: auto; }
+  .tally-chip { flex: none; }
 }
 
 /* タブレット縦向き（768px など）：3列を横に並べたまま、1画面で全部の列が見えるようにする */
 @media (min-width: 600px) and (max-width: 860px) {
   .board { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; overflow-x: visible; scroll-snap-type: none; margin: 0; padding: 0; }
+  .tally { position: static; width: auto; }
+  .tally-list { flex-wrap: wrap; overflow-x: visible; }
   .col h2 { padding: 10px; font-size: 14px; }
   .col-body { padding: 8px; gap: 8px; }
   .ticket { padding: 10px; }

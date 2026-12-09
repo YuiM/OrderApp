@@ -150,3 +150,40 @@ test("スタッフ呼び出しの不正な指定と出しすぎを防ぐ", async
   assert.equal(r.status, 429, "未対応が3件あれば、それ以上は受け付けない");
   assert.equal(r.body.code, "call_pending");
 });
+
+// ---------------- キッチン：いま作るもの（B-009） ----------------
+test("キッチンの「いま作るもの」は新規受付と調理中を料理ごとに合計し、多い順に並べる", async () => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/kitchen-tally.js", import.meta.url), "utf8"), ctx);
+  const line = (itemId, name, qty, optionLabel = "") => ({ itemId, name, emoji: "🍝", qty, optionLabel });
+  const list = ctx.kitchenTally([
+    { id: 1, status: "received", lines: [line("p1", "マルゲリータ", 2, "M"), line("s1", "カルボナーラ", 1)] },
+    { id: 2, status: "cooking", lines: [line("p1", "マルゲリータ", 1, "L"), line("p1", "マルゲリータ", 1, "M")] },
+    { id: 3, status: "ready", lines: [line("s1", "カルボナーラ", 5)] }, // できあがりは数えない
+    { id: 4, status: "cancelled", lines: [line("s1", "カルボナーラ", 3)] },
+  ]);
+  assert.equal(list.length, 2);
+  const [pizza, pasta] = list;
+  assert.equal(pizza.itemId, "p1");
+  assert.equal(pizza.total, 4);
+  assert.equal(pizza.received, 2);
+  assert.equal(pizza.cooking, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(pizza.options)), [{ label: "M", qty: 3 }, { label: "L", qty: 1 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(pizza.orderIds)), [1, 2]);
+  assert.equal(pasta.total, 1);
+  assert.equal(pasta.options.length, 0);
+  assert.equal(ctx.kitchenTally([]).length, 0);
+});
+
+test("キッチン画面は「いま作るもの」の集計を読み込み、画面に出す文字を esc() に通す", async (t) => {
+  const html = fs.readFileSync(new URL("../public/kitchen.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("kitchen-tally.js") < html.indexOf("kitchen.js\""), "kitchen.js より先に読み込む");
+  const s = await start(); t.after(s.close);
+  const res = await fetch(s.base + "/kitchen-tally.js");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /javascript/);
+  const js = fs.readFileSync(new URL("../public/kitchen.js", import.meta.url), "utf8");
+  assert.match(js, /esc\(t\.name\)/);
+  assert.match(js, /esc\(x\.label\)/);
+});
