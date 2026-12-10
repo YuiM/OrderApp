@@ -89,13 +89,14 @@ CREATE TABLE IF NOT EXISTS order_lines (
   options      TEXT NOT NULL,     -- JSON: {groupKey: [choiceIndex]}
   option_label TEXT NOT NULL,
   unit_price   INTEGER NOT NULL,
-  qty          INTEGER NOT NULL CHECK (qty > 0)
+  qty          INTEGER NOT NULL CHECK (qty > 0),
+  done_at      TEXT               -- キッチンがこの品目を作り終えた日時（B-009 段階2）
 );
 CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -119,6 +120,7 @@ function migrate(db) {
     if (!cols("orders").includes("request_id")) db.exec("ALTER TABLE orders ADD COLUMN request_id TEXT");                 // v2: 二重注文防止
     if (!cols("orders").includes("settled_at")) db.exec("ALTER TABLE orders ADD COLUMN settled_at TEXT");                 // v3: レジ会計
     if (!cols("orders").includes("estimated_minutes")) db.exec("ALTER TABLE orders ADD COLUMN estimated_minutes INTEGER"); // v4: できあがり目安
+    if (!cols("order_lines").includes("done_at")) db.exec("ALTER TABLE order_lines ADD COLUMN done_at TEXT");          // v6: 品目ごとのできあがり
     const addAllergens = !cols("items").includes("allergens");
     if (addAllergens) db.exec("ALTER TABLE items ADD COLUMN allergens TEXT NOT NULL DEFAULT '[]'");                        // v3: アレルギー表示
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_request ON orders (request_id)");

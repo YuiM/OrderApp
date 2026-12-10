@@ -331,6 +331,7 @@ export function createOrder(db, input, now = new Date(), opts = {}) {
 function hydrate(db, row) {
   if (!row) return null;
   const lines = db.prepare("SELECT * FROM order_lines WHERE order_id = ? ORDER BY id").all(row.id).map((l) => ({
+    id: l.id,
     itemId: l.item_id,
     name: l.name,
     emoji: l.emoji,
@@ -338,6 +339,7 @@ function hydrate(db, row) {
     optionLabel: l.option_label,
     unitPrice: l.unit_price,
     qty: l.qty,
+    doneAt: l.done_at ?? null,
   }));
   return {
     id: row.id,
@@ -367,8 +369,9 @@ export const getOrderByPublicId = (db, pid) =>
 
 /** お客様に返す情報（内部IDは含めない） */
 export function toCustomerView(order) {
-  const { id, ...rest } = order;
-  return rest;
+  const { id, lines, ...rest } = order;
+  // 品目の内部IDと、キッチンの品目ごとのできあがり（B-009）はお客様に返さない
+  return { ...rest, lines: lines.map(({ id: _lineId, doneAt: _doneAt, ...l }) => l) };
 }
 
 export function listOrders(db, { date = businessDate(), scope = "active" } = {}) {
@@ -390,8 +393,43 @@ export function updateStatus(db, id, status, now = new Date()) {
   if (status === "cancelled" && order.settledAt) {
     throw new HttpError(409, "会計済みの注文は取り消せません。先にレジで返金のうえ、会計を取り消してください");
   }
-  db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?").run(status, now.toISOString(), id);
+  transaction(db, () => {
+    db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?").run(status, now.toISOString(), id);
+    // 品目ごとのできあがり（B-009）を注文の状態とそろえる：まとめて「できあがり」なら全品目できた、
+    // 「戻す」でできあがりから調理中に戻したら、品目の印も外す（もう一度1品ずつ付けられるように）
+    if (status === "ready") db.prepare("UPDATE order_lines SET done_at = ? WHERE order_id = ? AND done_at IS NULL").run(now.toISOString(), id);
+    if (order.status === "ready" && status === "cooking") db.prepare("UPDATE order_lines SET done_at = NULL WHERE order_id = ?").run(id);
+  });
   return getOrderById(db, id);
+}
+
+/**
+ * キッチンが品目ごとに「できた」を付ける・外す（B-009 段階2）。
+ * - 新規受付の注文で1品でも「できた」にしたら、注文を調理中にする（調理開始を押し忘れても数が合う）
+ * - 全部の品目が「できた」になったら、注文をできあがりにする（お客様の画面にも届く）
+ * - できあがりの注文で1品を戻したら、調理中に戻す
+ * 提供済み・取り消しの注文は変えられない。
+ */
+export function setLineDone(db, orderId, lineId, done, now = new Date()) {
+  if (typeof done !== "boolean") throw new HttpError(400, "done は true/false で指定してください", "invalid_done");
+  const order = getOrderById(db, orderId);
+  if (!order) throw new HttpError(404, "注文が見つかりません", "order_not_found");
+  const line = order.lines.find((l) => l.id === lineId);
+  if (!line) throw new HttpError(404, "品目が見つかりません", "line_not_found");
+  if (!ACTIVE_STATUSES.includes(order.status)) {
+    throw new HttpError(409, "提供済み・取り消しの注文は変更できません", "order_not_active");
+  }
+  const at = now.toISOString();
+  return transaction(db, () => {
+    db.prepare("UPDATE order_lines SET done_at = ? WHERE id = ? AND order_id = ?").run(done ? at : null, lineId, orderId);
+    const remaining = db.prepare("SELECT COUNT(*) n FROM order_lines WHERE order_id = ? AND done_at IS NULL").get(orderId).n;
+    let status = order.status;
+    if (done && remaining === 0) status = "ready";
+    else if (done && status === "received") status = "cooking";
+    else if (!done && status === "ready") status = "cooking";
+    db.prepare("UPDATE orders SET status = ?, updated_at = ? WHERE id = ?").run(status, at, orderId);
+    return getOrderById(db, orderId);
+  });
 }
 
 /**

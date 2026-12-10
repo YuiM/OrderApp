@@ -152,6 +152,46 @@ test("キッチンで状態を進めるとお客様側に反映される", async
   assert.equal(view.status, "cooking");
 });
 
+test("キッチンは品目ごとに「できた」を付けられ、全部できたら注文ができあがりになる（B-009 段階2）", async () => {
+  const created = (await req("/api/orders", { method: "POST", body: validOrder({ tableNo: 9 }) })).body;
+  assert.equal(created.lines[0].id, undefined, "品目の内部IDはお客様に返さない");
+  assert.equal(created.lines[0].doneAt, undefined);
+  const order = (await req("/api/kitchen/orders", { key: KEY })).body.find((o) => o.publicId === created.publicId);
+  const [a, b] = order.lines;
+  assert.ok(Number.isInteger(a.id) && a.doneAt === null);
+  const url = (line) => `/api/kitchen/orders/${order.id}/lines/${line.id}`;
+
+  assert.equal((await req(url(a), { method: "PATCH", body: { done: true } })).status, 401, "キーが必要");
+  assert.equal((await req(url(a), { method: "PATCH", key: KEY, body: { done: "yes" } })).status, 400);
+  assert.equal((await req(`/api/kitchen/orders/${order.id}/lines/999999`, { method: "PATCH", key: KEY, body: { done: true } })).status, 404);
+
+  // 1品できた → 新規受付から調理中へ
+  let r = await req(url(a), { method: "PATCH", key: KEY, body: { done: true } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.status, "cooking");
+  assert.ok(r.body.lines[0].doneAt);
+  assert.equal(r.body.lines[1].doneAt, null);
+  // 全部できた → できあがり（お客様の画面にも届く）
+  r = await req(url(b), { method: "PATCH", key: KEY, body: { done: true } });
+  assert.equal(r.body.status, "ready");
+  assert.equal((await req(`/api/orders/${created.publicId}`)).body.status, "ready");
+  // 1品戻す → 調理中に戻る
+  r = await req(url(b), { method: "PATCH", key: KEY, body: { done: false } });
+  assert.equal(r.body.status, "cooking");
+  assert.equal(r.body.lines[1].doneAt, null);
+  // まとめて「できあがり」→ 全品目に印。「戻す」で調理中にしたら印も外れる
+  r = await req(`/api/kitchen/orders/${order.id}`, { method: "PATCH", key: KEY, body: { status: "ready" } });
+  assert.ok(r.body.lines.every((l) => l.doneAt));
+  r = await req(`/api/kitchen/orders/${order.id}`, { method: "PATCH", key: KEY, body: { status: "cooking" } });
+  assert.ok(r.body.lines.every((l) => l.doneAt === null));
+  // 提供済みの注文は変えられない
+  await req(`/api/kitchen/orders/${order.id}`, { method: "PATCH", key: KEY, body: { status: "ready" } });
+  await req(`/api/kitchen/orders/${order.id}`, { method: "PATCH", key: KEY, body: { status: "served" } });
+  r = await req(url(a), { method: "PATCH", key: KEY, body: { done: false } });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.code, "order_not_active");
+});
+
 test("お客様は調理が始まる前なら注文を取り消せる（B-017）", async () => {
   const created = (await req("/api/orders", { method: "POST", body: validOrder({ tableNo: 7 }) })).body;
   const before = (await req("/api/kitchen/summary", { key: KEY })).body;
@@ -304,6 +344,7 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     old.exec("ALTER TABLE orders DROP COLUMN request_id");
     old.exec("ALTER TABLE orders DROP COLUMN settled_at");
     old.exec("ALTER TABLE orders DROP COLUMN estimated_minutes");
+    old.exec("ALTER TABLE order_lines DROP COLUMN done_at");
     old.exec("UPDATE items SET price = 1500 WHERE id = 'p1'");
     old.exec(`UPDATE items SET tags = '["季節限定"]' WHERE id = 'd4'`);
     old.exec(`INSERT INTO orders (public_id, order_no, business_date, mode, table_no, payment, status, total, tax, created_at, updated_at)
@@ -317,7 +358,8 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM items WHERE seasons != '[]'").get().n, 23);
     assert.equal(db2.prepare("SELECT price FROM items WHERE id = 'p1'").get().price, 1500, "変更済みの価格は上書きしない");
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM orders").get().n, 1, "注文データは残る");
-    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 5);
+    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 6);
+    assert.ok(db2.prepare("PRAGMA table_info(order_lines)").all().some((c) => c.name === "done_at"), "v6: 品目ごとのできあがりの列");
     assert.equal(db2.prepare("SELECT tags FROM items WHERE id = 'd4'").get().tags, "[]", "通年のカンノーロから「季節限定」の札を外す");
     const orderCols = db2.prepare("PRAGMA table_info(orders)").all().map((c) => c.name);
     assert.ok(orderCols.includes("request_id") && orderCols.includes("settled_at") && orderCols.includes("estimated_minutes"));

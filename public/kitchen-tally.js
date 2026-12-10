@@ -5,7 +5,8 @@
 
   const ACTIVE = ["received", "cooking"];
 
-  // orders: [{ id, status, lines: [{ itemId, name, emoji, optionLabel, qty }] }]
+  // orders: [{ id, status, lines: [{ itemId, name, emoji, optionLabel, qty, doneAt }] }]
+  // 品目ごとに「できた」を付けたもの（doneAt あり、B-009 段階2）は、もう作らないので数えない
   // 戻り値: 数の多い順。[{ itemId, name, emoji, total, received, cooking, options: [{ label, qty }], orderIds: [] }]
   function kitchenTally(orders) {
     const byItem = new Map();
@@ -13,7 +14,7 @@
       if (!ACTIVE.includes(o.status)) continue;
       for (const l of o.lines || []) {
         const qty = Number(l.qty) || 0;
-        if (qty <= 0) continue;
+        if (qty <= 0 || l.doneAt) continue;
         const key = l.itemId || l.name;
         let t = byItem.get(key);
         if (!t) {

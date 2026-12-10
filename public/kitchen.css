@@ -106,6 +106,19 @@ button { cursor: pointer; border: 0; background: none; }
 .t-lines li { display: flex; gap: 8px; font-size: 16px; }
 .t-lines .q { font-weight: 800; min-width: 30px; color: var(--yellow); }
 .t-lines .o { display: block; color: var(--orange); font-size: 13px; }
+/* 品目ごとの「できた」（B-009 段階2）：行全体を押せる大きさにする */
+.t-lines .line-btn { all: unset; box-sizing: border-box; display: flex; gap: 8px; width: 100%; min-height: 44px; align-items: center;
+  cursor: pointer; border-radius: 8px; padding: 2px 6px; margin: 0 -6px; }
+.t-lines .line-btn:hover { background: rgba(255,255,255,.06); }
+.t-lines .line-btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 1px; }
+.t-lines .line-btn:disabled { opacity: .6; cursor: progress; }
+.t-lines .check { flex: none; width: 26px; height: 26px; border: 2px solid var(--muted); border-radius: 6px; display: grid; place-items: center;
+  font-weight: 900; color: var(--bg); }
+.t-lines li.done .check { background: var(--green); border-color: var(--green); }
+.t-lines li.done .l-name { text-decoration: line-through; opacity: .55; }
+.t-lines li.done .q { opacity: .55; }
+.t-progress { margin-left: auto; font-size: 13px; font-weight: 800; color: var(--green); }
+.t-progress + .elapsed { margin-left: 0; }
 .t-note { background: #4a3a1f; color: #ffe3a8; border-radius: 8px; padding: 6px 10px; font-size: 13px; margin-bottom: 10px; }
 .t-actions { display: flex; gap: 8px; align-items: center; }
 .t-actions .kbtn:not(.link) { flex: 1; padding: 12px; font-size: 15px; }
