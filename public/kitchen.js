@@ -233,9 +233,9 @@
     const body = `<span class="q">×${l.qty}</span><span class="l-name">${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span>`;
     const done = !!l.doneAt;
     if (o.status === "ready" || l.id == null) return `<li class="${hit} ${done ? "done" : ""}">${body}</li>`;
-    const label = `${l.name}${l.optionLabel ? `（${l.optionLabel}）` : ""} ×${l.qty}`;
+    const label = esc(l.name) + (l.optionLabel ? `（${esc(l.optionLabel)}）` : "") + ` ×${Number(l.qty)}`;
     return `<li class="${hit} ${done ? "done" : ""}"><button type="button" class="line-btn" data-line="${Number(l.id)}" data-order="${Number(o.id)}"
-      aria-pressed="${done}" aria-label="${esc(label)}：${done ? "できた（押すと戻す）" : "押すとできた"}">
+      aria-pressed="${done}" aria-label="${label}：${done ? "できた（押すと戻す）" : "押すとできた"}">
       <span class="check" aria-hidden="true">${done ? "✓" : ""}</span>${body}</button></li>`;
   }
 
