@@ -182,6 +182,19 @@ paths:
           application/json:
             schema: { type: object, properties: { status: { type: string, enum: [received, cooking, ready, served, cancelled] } } }
       responses: { "200": { description: OK }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
+  /api/kitchen/orders/{id}/lines/{lineId}:
+    patch:
+      summary: 品目ごとの「できた」を付ける・外す（全品目できたら注文はできあがり、1品戻すと調理中）
+      security: [{ kitchenKey: [] }, { staffCookie: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/NumericId" }
+        - { name: lineId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [done], properties: { done: { type: boolean } } }
+      responses: { "200": { description: OK }, "400": { $ref: "#/components/responses/Error" }, "404": { $ref: "#/components/responses/Error" }, "409": { $ref: "#/components/responses/Error" } }
   /api/kitchen/items/{id}:
     patch:
       summary: 品切れの切り替え

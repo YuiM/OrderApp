@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  HttpError, getMenu, setSoldOut, createOrder, getOrderByPublicId, toCustomerView, cancelByCustomer,
+  HttpError, getMenu, setSoldOut, createOrder, getOrderByPublicId, toCustomerView, cancelByCustomer, setLineDone,
   listOrders, updateStatus, summary, setSeasonMode, getOrdering, setOrdering,
   listBills, settleOrders, createSession, checkSession, deleteSession, businessDate,
   createCall, listOpenCalls, handleCall,
@@ -316,6 +316,15 @@ export function createApp({
         const body = await readJson(req);
         const order = updateStatus(db, Number(match[1]), body.status, now);
         logger.info("order status", { no: order.orderNo, status: order.status });
+        publishOrder(order, "updated");
+        return json(req, res, 200, order);
+      }
+
+      // 品目ごとの「できた」（B-009 段階2）。全部できたら注文ごとできあがりになり、お客様にも届く
+      if (m === "PATCH" && (match = p.match(/^\/api\/kitchen\/orders\/(\d+)\/lines\/(\d+)$/))) {
+        const body = await readJson(req);
+        const order = setLineDone(db, Number(match[1]), Number(match[2]), body.done, now);
+        logger.info("order line", { no: order.orderNo, done: body.done, status: order.status });
         publishOrder(order, "updated");
         return json(req, res, 200, order);
       }

@@ -174,6 +174,9 @@ test("キッチンの「いま作るもの」は新規受付と調理中を料�
   assert.equal(pasta.total, 1);
   assert.equal(pasta.options.length, 0);
   assert.equal(ctx.kitchenTally([]).length, 0);
+  // 品目ごとに「できた」を付けたものは、もう作らないので数えない（B-009 段階2）
+  const partly = ctx.kitchenTally([{ id: 5, status: "cooking", lines: [{ ...line("p1", "マルゲリータ", 2), doneAt: "2026-12-10T12:00:00Z" }, line("s1", "カルボナーラ", 1)] }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(partly.map((x) => [x.itemId, x.total]))), [["s1", 1]]);
 });
 
 test("キッチン画面は「いま作るもの」の集計を読み込み、画面に出す文字を esc() に通す", async (t) => {

@@ -795,12 +795,12 @@
     $("#doneDetail").innerHTML = `
       <div class="line"><span>${t(o.mode === "eatin" ? "d.eatin" : "d.takeout")}</span><span>${o.mode === "eatin" ? esc(t("d.table", { n: o.tableNo })) : esc(t("d.pickup", { t: o.pickupTime === "できあがり次第" && EN() ? "ASAP" : o.pickupTime }))}</span></div>
       <div class="line"><span>${t("d.time")}</span><span>${hm(created)}</span></div>
-      <div class="line"><span>${t("d.bill")}</span><span>${t(o.settledAt ? "d.settled" : o.mode === "eatin" ? "d.billEatin" : "d.billTakeout")}</span></div>
+      <div class="line"><span>${t("d.bill")}</span><span>${t(cancelled ? "d.billCancelled" : o.settledAt ? "d.settled" : o.mode === "eatin" ? "d.billEatin" : "d.billTakeout")}</span></div>
       ${o.customerName ? `<div class="line"><span>${t("d.name")}</span><span>${esc(t("d.honorific", { name: o.customerName }))}</span></div>` : ""}
       ${o.note ? `<div class="line"><span>${t("d.note")}</span><span>${esc(o.note)}</span></div>` : ""}
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">
       ${o.lines.map((l) => { const op = lineOpts(l); return `<div class="line"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
-      <div class="line" style="font-weight:800;font-size:16px;margin-top:6px"><span>${t("d.total")}</span><span>${yen(o.total)}</span></div>`;
+      <div class="line" style="font-weight:800;font-size:16px;margin-top:6px"><span>${t("d.total")}</span><span${cancelled ? ' style="text-decoration:line-through;opacity:.6"' : ""}>${yen(o.total)}</span></div>`;
   }
 
   // ---------- お客様による取り消し（B-017） ----------

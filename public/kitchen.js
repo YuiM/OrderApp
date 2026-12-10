@@ -227,6 +227,43 @@
   };
   const BACK = { cooking: "received", ready: "cooking" };
 
+  // 品目の1行。新規受付・調理中のあいだは、押すとその品目だけ「できた」になる（B-009 段階2）
+  function lineRow(o, l) {
+    const hit = state.focus != null && (l.itemId || l.name) === state.focus ? "hit" : "";
+    const body = `<span class="q">×${l.qty}</span><span class="l-name">${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span>`;
+    const done = !!l.doneAt;
+    if (o.status === "ready" || l.id == null) return `<li class="${hit} ${done ? "done" : ""}">${body}</li>`;
+    const label = esc(l.name) + (l.optionLabel ? `（${esc(l.optionLabel)}）` : "") + ` ×${Number(l.qty)}`;
+    return `<li class="${hit} ${done ? "done" : ""}"><button type="button" class="line-btn" data-line="${Number(l.id)}" data-order="${Number(o.id)}"
+      aria-pressed="${done}" aria-label="${label}：${done ? "できた（押すと戻す）" : "押すとできた"}">
+      <span class="check" aria-hidden="true">${done ? "✓" : ""}</span>${body}</button></li>`;
+  }
+
+  // 何品のうち何品できたか（1品でもできたときだけ出す）
+  function progress(o) {
+    if (o.status === "ready") return "";
+    const done = o.lines.filter((l) => l.doneAt).length;
+    return done ? `<span class="t-progress">${done}/${o.lines.length}品できた</span>` : "";
+  }
+
+  async function toggleLine(btn) {
+    const id = Number(btn.dataset.order);
+    const o = state.orders.get(id);
+    const line = o?.lines.find((l) => l.id === Number(btn.dataset.line));
+    if (!line) return;
+    btn.disabled = true;
+    try {
+      const updated = await api(`/api/kitchen/orders/${id}/lines/${line.id}`, { method: "PATCH", body: JSON.stringify({ done: !line.doneAt }) });
+      if (["received", "cooking", "ready"].includes(updated.status)) state.orders.set(id, updated);
+      else state.orders.delete(id);
+      renderBoard();
+      if (updated.status === "ready" && o.status !== "ready") toast(`✅ No.${pad(updated.orderNo)} は全品できあがりました`);
+    } catch (e) {
+      report(e);
+      btn.disabled = false;
+    }
+  }
+
   function ticket(o) {
     const mins = Math.floor((Date.now() - new Date(o.createdAt)) / 60000);
     const target = o.estimatedMinutes ?? 15; // 注文時にお客様へ伝えた目安を過ぎたら強調
@@ -238,9 +275,9 @@
     const hasFocus = state.focus != null && o.lines.some((l) => (l.itemId || l.name) === state.focus);
     const focusCls = state.focus == null ? "" : hasFocus ? "match" : "dim";
     return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""} ${focusCls}" aria-label="注文 ${pad(o.orderNo)}">
-      <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
+      <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}${progress(o)}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
       ${o.customerName ? `<div class="t-meta">${esc(o.customerName)} 様</div>` : ""}
-      <ul class="t-lines">${o.lines.map((l) => `<li class="${state.focus != null && (l.itemId || l.name) === state.focus ? "hit" : ""}"><span class="q">×${l.qty}</span><span>${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span></li>`).join("")}</ul>
+      <ul class="t-lines">${o.lines.map((l) => lineRow(o, l)).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">
         ${BACK[o.status] ? `<button class="kbtn link" data-id="${o.id}" data-to="${BACK[o.status]}">戻す</button>` : ""}
@@ -485,6 +522,8 @@
   $("#soundBtn").textContent = state.sound ? "🔔 ON" : "🔕 OFF";
   $$(".k-tab").forEach((t) => (t.onclick = () => switchTab(t.dataset.tab)));
   document.addEventListener("click", (e) => {
+    const ln = e.target.closest("button[data-line]");
+    if (ln) return toggleLine(ln);
     const b = e.target.closest("button[data-to]");
     if (b) return changeStatus(b);
     const s = e.target.closest("button[data-settle]");
