@@ -190,3 +190,53 @@ test("キッチン画面は「いま作るもの」の集計を読み込み、�
   assert.match(js, /esc\(t\.name\)/);
   assert.match(js, /esc\(x\.label\)/);
 });
+
+// ---------------- お客様：アレルギーの言葉での検索（B-037） ----------------
+test("「卵なし」「egg free」「no dairy」「gluten」は、その食材を使っていない料理の検索として読む", async () => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/allergy-search.js", import.meta.url), "utf8"), ctx);
+  const known = ["卵", "乳", "小麦", "えび", "かに", "くるみ", "そば", "落花生"];
+  const q = (s) => JSON.parse(JSON.stringify(ctx.allergyQuery(s, known)));
+  const free = (s, list) => assert.deepEqual(q(s), { mode: "free", allergens: list }, s);
+  free("卵なし", ["卵"]);
+  free("タマゴ抜き", ["卵"]);
+  free("乳製品不使用", ["乳"]);
+  free("卵と乳なし", ["卵", "乳"]);
+  free("卵、乳を使っていない", ["卵", "乳"]);
+  free("小麦アレルギー", ["小麦"]);
+  free("ナッツが食べられない", ["くるみ", "落花生"]);
+  free("egg free", ["卵"]);
+  free("Egg-Free", ["卵"]);
+  free("glutenfree", ["小麦"]);
+  free("gluten", ["小麦"]);
+  free("no dairy", ["乳"]);
+  free("non-dairy", ["乳"]);
+  free("without eggs and milk", ["卵", "乳"]);
+  free("shellfish allergy", ["えび", "かに"]);
+  free("allergic to peanuts", ["落花生"]);
+  // 食材の名前だけなら「使っている料理」も探す
+  assert.deepEqual(q("egg"), { mode: "contains", allergens: ["卵"] });
+  assert.deepEqual(q("えび"), { mode: "contains", allergens: ["えび"] });
+  // 「アレルギー」だけなら絞り込みの案内
+  assert.deepEqual(q("アレルギー"), { help: true });
+  assert.deepEqual(q("allergies"), { help: true });
+  // アレルギー以外の言葉はふつうの検索にまかせる
+  for (const s of ["カルボナーラ", "non-alcoholic", "ノンアル", "なし", "free", "トマト", "pizza no onion", "梨", ""]) {
+    assert.equal(ctx.allergyQuery(s, known), null, s);
+  }
+});
+
+test("お客様画面はアレルギー検索を app.js より先に読み込み、結果の文字を esc() に通す", async (t) => {
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("allergy-search.js") > 0 && html.indexOf("allergy-search.js") < html.indexOf("\"app.js\""), "app.js より先に読み込む");
+  const s = await start(); t.after(s.close);
+  const res = await fetch(s.base + "/allergy-search.js");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /javascript/);
+  // 文言は日本語と英語の両方にある
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["asearch.free", "asearch.always", "asearch.already", "asearch.done", "asearch.opt", "asearch.none", "asearch.help"]) {
+    assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
+  }
+});
