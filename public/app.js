@@ -227,6 +227,18 @@
     renderMenu();
   }
 
+  // 検索の「いつも隠す」から、まとめて除外に足す（B-037）
+  function excludeAllergens(as) {
+    const add = as.filter((a) => D.allergens.includes(a) && !state.excludeAllergens.includes(a));
+    if (!add.length) return;
+    state.excludeAllergens = [...state.excludeAllergens, ...add];
+    store.set("ts_allergens", state.excludeAllergens);
+    renderAllergenFilter();
+    renderTabs();
+    renderMenu();
+    toast(t("asearch.done", { list: add.map(alName).join(EN() ? ", " : "・") }));
+  }
+
   function renderTabs() {
     $("#categoryTabs").innerHTML = sections()
       .map((c, i) => `<button class="cat-tab ${i === 0 ? "active" : ""}" data-cat="${c.id}">${esc(c.name)}</button>`)
@@ -269,6 +281,8 @@
     泡: ["スパークリング", "プロセッコ", "sparkling", "prosecco"], スパークリング: ["プロセッコ", "sparkling"], sparkling: ["スパークリング", "prosecco"],
     カクテル: ["スプリッツ", "spritz"], cocktail: ["spritz"],
     // 「肉」「meat」：料理名・説明に出てくる肉の言い方で探す（B-030）
+    // 「noodles」「麺」：パスタを探している（B-038、2026-12-11 Daniel）
+    麺: ["パスタ", "pasta"], めん: ["パスタ", "pasta"], noodle: ["pasta"], noodles: ["pasta"], spaghetti: ["pasta"], penne: ["pasta"],
     肉: MEAT, にく: MEAT, お肉: MEAT, meat: MEAT, 豚: PORK, ぶた: PORK, 豚肉: PORK, pork: PORK,
   };
   // 「お酒」「ノンアルコール」のように、言葉ではなく飲み物の種類で探すもの。
@@ -308,6 +322,38 @@
     });
   }
 
+  // ---------- アレルギーの言葉での検索（B-037） ----------
+  const alList = (as) => as.map(alName).join(EN() ? ", " : "・");
+  // トッピングなどの選択肢に含まれるか（料理そのものには使っていなくても、選ぶと入る）
+  const optionHas = (item, as) => item.options.some((g) => D.optionGroups[g].choices.some((c) => c.allergens?.some((a) => as.includes(a))));
+  function allergyFreeResult(as) {
+    const hits = visibleItems().filter((i) => !i.allergens?.some((a) => as.includes(a)));
+    const already = as.every((a) => state.excludeAllergens.includes(a));
+    const anyOpt = hits.some((i) => optionHas(i, as));
+    return `<section class="asearch" aria-labelledby="asearchHead">
+        <h2 class="cat-heading" id="asearchHead">${esc(t("asearch.free", { list: alList(as), n: hits.length }))}</h2>
+        <div class="asearch-box">
+          ${already
+            ? `<p class="asearch-on">${esc(t("asearch.already", { list: alList(as) }))}</p>`
+            : `<button class="asearch-btn" data-aexclude="${esc(as.join(","))}">${esc(t("asearch.always", { list: alList(as) }))}</button>`}
+          ${anyOpt && !already ? `<p class="asearch-note">${esc(t("asearch.opt", { list: alList(as) }))}</p>` : ""}
+          <p class="asearch-note">${esc(t("allergen.note"))}</p>
+        </div>
+        ${hits.length ? `<div class="menu-grid">${hits.map(itemCard).join("")}</div>` : `<p class="no-result">${esc(t("asearch.none"))}</p>`}
+      </section>`;
+  }
+  function allergyHelp() {
+    return `<div class="asearch-box asearch-help">
+        <p>${esc(t("asearch.help"))}</p>
+        <button class="asearch-btn" data-aopen="1">${esc(t("tools.allergen"))}</button>
+      </div>`;
+  }
+  function openAllergenPanel() {
+    $("#allergenPanel").hidden = false;
+    $("#allergenBtn").setAttribute("aria-expanded", "true");
+    $("#allergenBtn").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   function renderMenu() {
     if (!D) return;
     const q = state.query.trim().toLowerCase();
@@ -316,7 +362,12 @@
 
     if (q) {
       // 日本語・英語のどちらでも、表記ゆれ（ピザ/ピッツァ、ひらがな、半角、アクセント記号）も検索できる
-      const hits = visibleItems().filter((i) => matchesQuery(i, q));
+      // 「卵なし」「egg free」のようにアレルギーの言葉で探したら、その食材を使っていない料理を出す（B-037）
+      const aq = window.allergyQuery?.(state.query, D.allergens);
+      if (aq?.help) { list.innerHTML = allergyHelp(); return; }
+      if (aq?.mode === "free") { list.innerHTML = allergyFreeResult(aq.allergens); return; }
+      const hits = visibleItems().filter((i) => matchesQuery(i, q)
+        || (aq?.mode === "contains" && i.allergens?.some((a) => aq.allergens.includes(a))));
       list.innerHTML = hits.length
         ? `<h2 class="cat-heading">${esc(t("search.result", { n: hits.length }))}</h2><div class="menu-grid">${hits.map(itemCard).join("")}</div>`
         : `<p class="no-result">${esc(t("search.none", { q: state.query }))}</p>`;
@@ -1035,10 +1086,12 @@
   // ---------- イベント ----------
   function bind() {
     document.addEventListener("click", (e) => {
-      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-open],[data-mode],[data-reason]");
+      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-open],[data-mode],[data-reason],[data-aexclude],[data-aopen]");
       if (!el) return;
       const d = el.dataset;
-      if (d.quick) quickAdd(d.quick);
+      if (d.aexclude) excludeAllergens(d.aexclude.split(","));
+      else if (d.aopen) openAllergenPanel();
+      else if (d.quick) quickAdd(d.quick);
       else if (d.item) openSheet(d.item);
       else if (d.cat) {
         document.getElementById("cat-" + d.cat)?.scrollIntoView({ behavior: "smooth", block: "start" });

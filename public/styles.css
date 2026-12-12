@@ -561,3 +561,12 @@ body {
   .app-header::after { opacity: .6; }
   .toast { background: #f2ebe2; color: #2b211b; }
 }
+
+/* アレルギーの言葉での検索（B-037）：「卵なし」「egg free」の結果の上の案内 */
+.asearch-box { margin: 0 0 14px; padding: 12px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); border-left: 4px solid var(--accent); }
+.asearch-btn { display: block; width: 100%; min-height: 48px; padding: 10px 12px; border: 0; border-radius: 10px;
+  background: var(--accent); color: var(--surface); font: inherit; font-weight: 700; line-height: 1.35; text-align: center; cursor: pointer; }
+.asearch-on { margin: 0; font-weight: 700; color: var(--accent); overflow-wrap: anywhere; }
+.asearch-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.asearch-help p { margin: 0 0 10px; line-height: 1.5; }
+.asearch .cat-heading { overflow-wrap: anywhere; }
