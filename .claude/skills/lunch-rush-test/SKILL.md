@@ -1,6 +1,6 @@
 ---
 name: lunch-rush-test
-description: OrderApp のお昼の繁忙期の負荷試験。ペルソナ10人＋ほかのお客様が同時に注文し、キッチンが調理・売り切れ・受付停止を行う場面を scripts/load-lunch.js で再現し、速さ・取りこぼし・お客様が困ったことを調べて docs/backlog.md に足す。週1回、月曜のロードマップ（product-roadmap）で使う。ほかには「負荷試験をして」と頼まれたときだけ（「Go」や毎日の改善では行わない）。コードは変えない。
+description: OrderApp のお昼の繁忙期の負荷試験。ペルソナ10人＋ほかのお客様が同時に注文し、キッチンが調理・売り切れ・受付停止を行う場面を scripts/load-lunch.js で再現し、速さ・取りこぼし・お客様が困ったことを調べて docs/backlog.md に足す。週1回、土曜の週の振り返り（product-roadmap）で使う。ほかには「負荷試験をして」と頼まれたときだけ（「Go」や毎日の改善では行わない）。コードは変えない。
 ---
 
 # お昼の繁忙期の負荷試験
@@ -24,7 +24,8 @@ npm run load:lunch -- --url=http://localhost:3117 --key=persona-test-key --crowd
 npm run load:lunch -- --url=http://localhost:3117 --key=persona-test-key --crowd=90 --speed=30 --ip=mobile --json=<scratchpad>/lunch-3x.json
 ```
 
-- 1回あたり約3分。2回目の前にサーバーを止め、一時フォルダを消して作り直す（前の注文が残ると混雑の数字が変わる）
+- 1回あたり約3〜4分。ツールの時間切れ（2分）にかかるので、バックグラウンドで流し、終わったら `--json` のファイルから `summary` と `rows`（`POST /api/orders` の p95・応答コード）を読む（出力を `tail` で切ると、先頭にある要約の表が消える）
+- 2回目の前にサーバーを止め、一時フォルダを消して作り直す（前の注文が残ると混雑の数字が変わる）
 - 早送りしても回数制限（1IP 10分あたり120件）は実時間で数える。店の Wi‑Fi で倍率を上げると、実際より早く 429 になる。429 が出たら、倍率のせいか本当の問題かを分けて書く
 - スクリプトが出すキッチンの出来事（お店の時間で25分に売り切れ、35分に受付停止、40分に再開、60分に売り切れの解除）のあいだ、ペルソナが何を見たかを「ペルソナのできごと」で読む
 
@@ -46,7 +47,7 @@ npm run load:lunch -- --url=http://localhost:3117 --key=persona-test-key --crowd
 | 状態の通知（SSE）p95 | 100ms 以下 | 同上 |
 | 「困ったこと」 | 理由を説明できること | お客様の目線で説明できないものは「中」以上 |
 
-前回のレポート（`~/.cache/order-app-weekly/*-lunch*.md`）と README の「お昼の繁忙期の負荷試験」の表と比べる。
+前回のレポート（`~/.cache/order-app-weekly/*-lunch*.md`、2026-12-12 からは `docs/roadmap.md` の「今の状態」の表）と README の「お昼の繁忙期の負荷試験」の表と比べる。
 
 ## 5. 後片付け
 

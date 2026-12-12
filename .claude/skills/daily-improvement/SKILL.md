@@ -5,7 +5,7 @@ description: OrderApp の毎日の自動改善。その日のペルソナ2人で
 
 # 毎日の自動改善
 
-日本語で作業・報告する。1回の実行で「テスト → バックログ更新 → 実装 → PR → マージの確認」までを行う。月曜は [product-roadmap](../product-roadmap/SKILL.md) の日なので、このスキルは火〜日曜に動く。
+日本語で作業・報告する。1回の実行で「テスト → バックログ更新 → 実装 → PR → マージの確認」までを行う。土曜は週の振り返り（[product-roadmap](../product-roadmap/SKILL.md)）の日なので、このスキルは日〜金曜に動く。
 
 **ユーザーの指示（2026-12-04、2026-12-05 に毎日へ変更）**：ブランチ作成・コミット・プッシュ・PR 作成までは確認せずに進めてよい。**ユーザーに聞くのは「マージするかどうか」だけ。** マージ、GitHub の設定変更、費用がかかることは自分で決めない。
 
@@ -20,7 +20,7 @@ description: OrderApp の毎日の自動改善。その日のペルソナ2人で
 5. **シミュレータテスト**：[iphone-safari-test](../iphone-safari-test/SKILL.md) で、PR のブランチを iPhone 17 Pro の Safari で確かめる。直した画面を必ず含める。他のセッションが使っていたら飛ばして報告に書く
 6. **PR を仕上げる**：シミュレータで見つけた問題を同じブランチで直し（大きければバックログに足す）、結果を PR の本文の「Testing」に書いてプッシュする。そのあと「4. 終わり方」
 
-負荷試験（[lunch-rush-test](../lunch-rush-test/SKILL.md)）は Go では行わない。週1回、月曜の [product-roadmap](../product-roadmap/SKILL.md) で行う。
+負荷試験（[lunch-rush-test](../lunch-rush-test/SKILL.md)）は Go では行わない。週1回、土曜の週の振り返り（[product-roadmap](../product-roadmap/SKILL.md)）で行う。
 
 途中でユーザーに確かめるのは「マージするかどうか」だけ。ブランチ・コミット・プッシュ・PR はそのまま進める。
 
