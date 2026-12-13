@@ -184,7 +184,7 @@
           <div class="item-desc">${esc(ds(item))}</div>
           <div class="item-bottom">
             <span class="price">${yen(item.price)}<small>${t("price.taxIn")}</small></span>
-            ${item.soldOut ? "" : n ? `<span class="in-cart-count">×${n}</span>` : quick ? "" : `<span class="add-circle" aria-hidden="true">＋</span>`}
+            ${item.soldOut ? "" : n ? `<span class="in-cart-count"><span aria-hidden="true">×${n}</span><span class="sr-only">${esc(t("card.inCart", { n }))}</span></span>` : quick ? "" : `<span class="add-circle" aria-hidden="true">＋</span>`}
           </div>
         </div>
       </button>`;
@@ -290,11 +290,15 @@
   const isAlcohol = (i) => i.cat === "drink" && /wine|beer|spritz|aperol|peroni|prosecco/i.test(i.en?.name || "");
   const isSoftDrink = (i) => i.cat === "drink" && !isAlcohol(i) && !/espresso|latte|coffee/i.test(i.en?.name || "");
   const isStarter = (i) => i.cat === "antipasto";
+  const isRecommended = (i) => !!i.recommended;
   const INTENT_LIST = {
     お酒: isAlcohol, 酒: isAlcohol, おさけ: isAlcohol, さけ: isAlcohol, アルコール: isAlcohol, alcohol: isAlcohol, alcoholic: isAlcohol, booze: isAlcohol, 飲み放題: isAlcohol,
     // 「おつまみ」「starter」：前菜（アンティパスト）を探している（B-030）
     おつまみ: isStarter, つまみ: isStarter, 前菜: isStarter, ぜんさい: isStarter, 小皿: isStarter,
     starter: isStarter, starters: isStarter, appetizer: isStarter, appetizers: isStarter, snack: isStarter, snacks: isStarter,
+    // 「おすすめ」：メニューの「シェフのおすすめ」の段と同じ料理（B-039）
+    おすすめ: isRecommended, オススメ: isRecommended, お勧め: isRecommended, お薦め: isRecommended, シェフのおすすめ: isRecommended,
+    recommended: isRecommended, recommend: isRecommended, recommendation: isRecommended, recommendations: isRecommended, "chef's pick": isRecommended,
     ノンアルコール: isSoftDrink, ノンアル: isSoftDrink, ソフトドリンク: isSoftDrink, "non-alcoholic": isSoftDrink, "soft drink": isSoftDrink, "no alcohol": isSoftDrink,
   };
   const SYNONYMS = Object.fromEntries(Object.entries(SYNONYM_LIST).map(([k, v]) => [normalize(k), v.map(normalize)]));
@@ -318,8 +322,16 @@
       const w = SYNONYMS[normalize(word)] || INTENTS[normalize(word)] ? normalize(word) : normalize(word).replace(/(もの|物)$/, "");
       if (INTENTS[w]) return INTENTS[w](item);
       const alts = [w, ...(SYNONYMS[w] || [])];
-      return alts.some((a) => a && text.includes(a));
+      return alts.some((a) => a && hasWord(text, a));
     });
+  }
+  // 英字の語は単語の先頭から当てる（「tea」が「steamed」に当たらないように。B-039）。日本語は今までどおり部分一致
+  function hasWord(text, word) {
+    if (!/^[a-z0-9]/.test(word)) return text.includes(word);
+    for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+      if (at === 0 || !/[a-z0-9]/.test(text[at - 1])) return true;
+    }
+    return false;
   }
 
   // ---------- アレルギーの言葉での検索（B-037） ----------
@@ -676,9 +688,9 @@
           <div class="cart-row">
             <span class="price">${yen(lineTotal(c))}</span>
             <div class="qty">
-              <button class="qty-btn" data-dec="${idx}" aria-label="${esc(t("qty.minus"))}">−</button>
-              <span>${c.qty}</span>
-              <button class="qty-btn" data-inc="${idx}" aria-label="${esc(t("qty.plus"))}" ${c.qty >= 99 ? "disabled" : ""}>＋</button>
+              <button class="qty-btn" data-dec="${idx}" aria-label="${esc(t("qty.minusItem", { name: nm(item) }))}">−</button>
+              <span aria-label="${esc(t("qty.now", { name: nm(item), n: c.qty }))}">${c.qty}</span>
+              <button class="qty-btn" data-inc="${idx}" aria-label="${esc(t("qty.plusItem", { name: nm(item) }))}" ${c.qty >= 99 ? "disabled" : ""}>＋</button>
             </div>
           </div>
         </div></div>`;
@@ -1023,7 +1035,8 @@
   function go(view, push = true) {
     if (view !== "done") stopLive();
     // 前の画面のお知らせ（「カートに追加しました」など）を次の画面に持ち越さない
-    if (view !== state.view) { clearTimeout(toastTimer); $("#toast").classList.remove("show"); }
+    const changed = view !== state.view;
+    if (changed) { clearTimeout(toastTimer); $("#toast").classList.remove("show"); }
     state.view = view;
     for (const v of ["menu", "cart", "done", "history"]) $(`#${v}View`).hidden = v !== view;
     const title = view === "menu" ? TITLES.menu[0] : t({ cart: "cart.title", done: "hist.status", history: "hist.title" }[view]);
@@ -1035,6 +1048,8 @@
     if (push && history.state?.view !== view) history.pushState({ view }, "", location.pathname + location.search);
     window.scrollTo(0, 0);
     renderAll();
+    // 画面が変わったら、読み上げの位置を新しい画面の見出しに移す（押したボタンが隠れて位置を見失わないように）。B-018
+    if (changed) $("#headerTitle").focus({ preventScroll: true });
     if (view === "history") refreshHistory();
   }
 
@@ -1053,6 +1068,9 @@
     $("#cartBarLabel").textContent = state.submitting ? t("bar.sending")
       : closed ? t("bar.closed")
       : inCart ? t("bar.review", { total: yen(cartTotal()) }) : t("bar.view");
+    // 読み上げでは「2 カートを見る ¥2,000」でなく、個数と合計の意味が分かる文にする。B-018
+    if (!inCart && !state.submitting && D) btn.setAttribute("aria-label", t("bar.viewA11y", { n, total: yen(cartTotal()) }));
+    else btn.removeAttribute("aria-label");
   }
 
   function renderOrdering() {
@@ -1071,6 +1089,20 @@
     if (state.view === "cart") renderCart();
     if (state.view === "history") renderHistory();
     renderBottomBar();
+  }
+
+  // 読み上げだけに知らせる（画面の文字は変えない）。同じ文が続いても読まれるように一度空にする
+  function announce(msg) {
+    const el = $("#srStatus");
+    el.textContent = "";
+    setTimeout(() => { el.textContent = msg; }, 50);
+  }
+  // カートの数量を変えたあと：作り直したボタンにフォーカスを戻し（読み上げの位置を保つ）、新しい数を知らせる。B-018
+  function afterQty(selector, msg) {
+    const el = selector && $(`#cartList ${selector}`);
+    if (el && !el.disabled) el.focus({ preventScroll: true });
+    else $("#headerTitle").focus({ preventScroll: true });
+    announce(msg);
   }
 
   let toastTimer;
@@ -1097,18 +1129,24 @@
         document.getElementById("cat-" + d.cat)?.scrollIntoView({ behavior: "smooth", block: "start" });
         setActiveTab(d.cat);
       } else if (d.go) go(d.go);
-      else if (d.inc) { state.cart[+d.inc].qty = Math.min(99, state.cart[+d.inc].qty + 1); save(); renderAll(); }
-      else if (d.dec) {
+      else if (d.inc) {
+        const c = state.cart[+d.inc];
+        c.qty = Math.min(99, c.qty + 1); save(); renderAll();
+        afterQty(c.qty >= 99 ? `[data-dec="${d.inc}"]` : `[data-inc="${d.inc}"]`, t("qty.now", { name: nm(itemById[c.id]), n: c.qty }));
+      } else if (d.dec) {
         const c = state.cart[+d.dec];
+        const name = nm(itemById[c.id]);
         if (c.qty > 1) c.qty--; else state.cart.splice(+d.dec, 1);
         save(); renderAll();
+        afterQty(c.qty > 0 && state.cart.includes(c) ? `[data-dec="${d.dec}"]` : null,
+          state.cart.includes(c) ? t("qty.now", { name, n: c.qty }) : t("qty.removed", { name }));
       } else if (d.remove) { state.cart.splice(+d.remove, 1); save(); renderAll(); toast(t("cart.removed")); }
       else if (d.reorder) { e.stopPropagation(); reorder(+d.reorder); }
       else if (d.open) openOrder(state.history[+d.open]);
       else if (d.reason) sendCall(d.reason, el);
       else if (d.mode) {
         state.mode = d.mode;
-        $$(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
+        $$(".mode-btn").forEach((b) => { b.classList.toggle("active", b.dataset.mode === state.mode); b.setAttribute("aria-selected", String(b.dataset.mode === state.mode)); });
         save();
         renderCallBtn();
       }
@@ -1199,7 +1237,7 @@
   // ---------- 初期化 ----------
   function init() {
     if (tableFromUrl()) { state.mode = "eatin"; save(); } // 卓上QRコード：?table=5
-    $$(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
+    $$(".mode-btn").forEach((b) => { b.classList.toggle("active", b.dataset.mode === state.mode); b.setAttribute("aria-selected", String(b.dataset.mode === state.mode)); });
     applyStatic();
     bind();
     // ヘッダーの実際の高さ（説明が2行・文字を大きく など）に、カテゴリーの列やメッセージの位置を合わせる

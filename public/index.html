@@ -22,7 +22,7 @@
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <div class="header-title">
-        <div class="shop-name" id="headerTitle">Trattoria Sole</div>
+        <div class="shop-name" id="headerTitle" role="heading" aria-level="1" tabindex="-1">Trattoria Sole</div>
         <div class="shop-sub" id="headerSub"></div>
       </div>
       <button class="call-btn" id="callBtn" data-i18n-aria="nav.call" aria-label="スタッフを呼ぶ" hidden>
@@ -39,8 +39,8 @@
     <main class="view" id="menuView">
       <p class="table-banner" id="tableBanner" hidden></p>
       <section class="mode-switch" id="modeSwitch" role="tablist" data-i18n-aria="mode.label" aria-label="受け取り方法">
-        <button class="mode-btn active" data-mode="eatin" role="tab" data-i18n="mode.eatin">🍽 店内飲食</button>
-        <button class="mode-btn" data-mode="takeout" role="tab" data-i18n="mode.takeout">🛍 テイクアウト</button>
+        <button class="mode-btn active" data-mode="eatin" role="tab" aria-selected="true" data-i18n="mode.eatin">🍽 店内飲食</button>
+        <button class="mode-btn" data-mode="takeout" role="tab" aria-selected="false" data-i18n="mode.takeout">🛍 テイクアウト</button>
       </section>
 
       <div class="notice" id="orderingNotice" role="status" hidden></div>
@@ -190,7 +190,7 @@
     <div class="sheet-footer">
       <div class="qty">
         <button class="qty-btn" id="qtyMinus" data-i18n-aria="qty.minus" aria-label="減らす">−</button>
-        <span id="qtyValue">1</span>
+        <span id="qtyValue" aria-live="polite">1</span>
         <button class="qty-btn" id="qtyPlus" data-i18n-aria="qty.plus" aria-label="増やす">＋</button>
       </div>
       <button class="btn btn-primary grow" id="addToCartBtn"><span data-i18n="sheet.add">カートに追加</span> <span id="sheetPrice">¥0</span></button>
@@ -230,6 +230,8 @@
   </section>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <!-- 読み上げ（VoiceOver・TalkBack）だけに知らせる文。画面には出さない -->
+  <div class="sr-only" id="srStatus" role="status" aria-live="polite"></div>
 
   <script src="i18n.js"></script>
   <script src="allergy-search.js"></script>
