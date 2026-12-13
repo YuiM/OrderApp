@@ -240,3 +240,19 @@ test("お客様画面はアレルギー検索を app.js より先に読み込み
     assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
   }
 });
+
+test("読み上げ（B-018）：カートの数量ボタンに料理名、画面の切り替えで見出しへ、文言は日本語と英語の両方", () => {
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="headerTitle"[^>]*tabindex="-1"/, "見出しにフォーカスを移せる");
+  assert.match(html, /id="srStatus"[^>]*role="status"/, "読み上げ用のお知らせ欄がある");
+  assert.match(html, /id="qtyValue"[^>]*aria-live="polite"/, "料理の画面の数量の変化を読み上げる");
+  assert.match(html, /data-mode="eatin" role="tab" aria-selected="true"/, "選ばれているタブを伝える");
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(js, /data-dec="\$\{idx\}" aria-label="\$\{esc\(t\("qty\.minusItem", \{ name: nm\(item\) \}\)\)\}"/, "減らすボタンに料理名");
+  assert.match(js, /data-inc="\$\{idx\}" aria-label="\$\{esc\(t\("qty\.plusItem", \{ name: nm\(item\) \}\)\)\}"/, "増やすボタンに料理名");
+  assert.match(js, /if \(changed\) \$\("#headerTitle"\)\.focus/, "画面が変わったら見出しへ");
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["qty.minusItem", "qty.plusItem", "qty.now", "qty.removed", "card.inCart", "bar.viewA11y"]) {
+    assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
+  }
+});

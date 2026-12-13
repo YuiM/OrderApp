@@ -570,3 +570,8 @@ body {
 .asearch-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .asearch-help p { margin: 0 0 10px; line-height: 1.5; }
 .asearch .cat-heading { overflow-wrap: anywhere; }
+
+/* 読み上げだけに届ける文（画面には出さない）。B-018 */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* 画面が変わったときに見出しへ読み上げの位置を移す。見た目の枠は出さない */
+#headerTitle:focus { outline: none; }
