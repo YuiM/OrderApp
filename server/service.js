@@ -370,8 +370,8 @@ export const getOrderByPublicId = (db, pid) =>
 /** お客様に返す情報（内部IDは含めない） */
 export function toCustomerView(order) {
   const { id, lines, ...rest } = order;
-  // 品目の内部IDと、キッチンの品目ごとのできあがり（B-009）はお客様に返さない
-  return { ...rest, lines: lines.map(({ id: _lineId, doneAt: _doneAt, ...l }) => l) };
+  // 品目の内部IDと、できあがりの時刻は返さない。品目ごとに「できたか」だけを返す（B-040）
+  return { ...rest, lines: lines.map(({ id: _lineId, doneAt, ...l }) => ({ ...l, done: !!doneAt })) };
 }
 
 export function listOrders(db, { date = businessDate(), scope = "active" } = {}) {

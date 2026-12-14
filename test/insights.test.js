@@ -256,3 +256,14 @@ test("読み上げ（B-018）：カートの数量ボタンに料理名、画面
     assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
   }
 });
+
+test("数を1タップで選ぶ（B-014）と品目ごとの「できました」（B-040）：画面の部品と、文言は日本語と英語の両方", () => {
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  for (let n = 1; n <= 6; n++) assert.match(html, new RegExp(`data-pick="${n}"`), `料理の画面に ${n} のボタン`);
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(js, /<select class="qty-select" data-qty="\$\{idx\}" aria-label="\$\{esc\(t\("qty\.select", \{ name: nm\(item\) \}\)\)\}">/, "カートの数は料理名つきの選択");
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["qty.pick", "qty.pickN", "qty.select", "done.lineDone", "done.linesProgress", "done.lineAnnounce"]) {
+    assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
+  }
+});

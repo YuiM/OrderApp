@@ -271,6 +271,22 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .qty span { min-width: 28px; text-align: center; font-weight: 700; font-size: 17px; }
 .qty-btn { width: 42px; height: 42px; border-radius: 10px; font-size: 22px; font-weight: 600; background: var(--surface); }
 .qty-btn:disabled { opacity: .35; }
+/* 注文状況の品目ごとの「できました」（B-040） */
+.done-badge { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: #e3f1e4; color: #1f6b2c; font-size: 12px; font-weight: 700; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { .done-badge { background: #1f3a23; color: #9fd8a8; } }
+/* 数を1タップで選ぶ（B-014） */
+.sheet-footer { flex-wrap: wrap; }
+.qty-quick { flex-basis: 100%; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.qty-quick button {
+  min-height: 44px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--surface);
+  font-size: 17px; font-weight: 700; color: inherit;
+}
+.qty-quick button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.qty-select {
+  appearance: none; -webkit-appearance: none; min-width: 48px; height: 34px; padding: 0 6px;
+  border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit;
+  font: inherit; font-size: 16px; font-weight: 700; text-align: center; text-align-last: center;
+}
 @keyframes slideUp { from { transform: translateY(100%); } }
 @keyframes fade { from { opacity: 0; } }
 

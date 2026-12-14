@@ -155,7 +155,8 @@ test("キッチンで状態を進めるとお客様側に反映される", async
 test("キッチンは品目ごとに「できた」を付けられ、全部できたら注文ができあがりになる（B-009 段階2）", async () => {
   const created = (await req("/api/orders", { method: "POST", body: validOrder({ tableNo: 9 }) })).body;
   assert.equal(created.lines[0].id, undefined, "品目の内部IDはお客様に返さない");
-  assert.equal(created.lines[0].doneAt, undefined);
+  assert.equal(created.lines[0].doneAt, undefined, "できあがりの時刻はお客様に返さない");
+  assert.equal(created.lines[0].done, false);
   const order = (await req("/api/kitchen/orders", { key: KEY })).body.find((o) => o.publicId === created.publicId);
   const [a, b] = order.lines;
   assert.ok(Number.isInteger(a.id) && a.doneAt === null);
@@ -171,6 +172,10 @@ test("キッチンは品目ごとに「できた」を付けられ、全部で�
   assert.equal(r.body.status, "cooking");
   assert.ok(r.body.lines[0].doneAt);
   assert.equal(r.body.lines[1].doneAt, null);
+  // お客様の注文状況にも、品目ごとの「できた」が届く（B-040）
+  const mine = (await req(`/api/orders/${created.publicId}`)).body;
+  assert.deepEqual(mine.lines.map((l) => l.done), [true, false]);
+  assert.equal(mine.lines[0].doneAt, undefined);
   // 全部できた → できあがり（お客様の画面にも届く）
   r = await req(url(b), { method: "PATCH", key: KEY, body: { done: true } });
   assert.equal(r.body.status, "ready");

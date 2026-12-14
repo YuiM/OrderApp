@@ -598,6 +598,10 @@
     $("#qtyValue").textContent = qty;
     $("#qtyMinus").disabled = qty <= 1;
     $("#qtyPlus").disabled = qty >= 20;
+    $$("#qtyQuick [data-pick]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(+b.dataset.pick === qty));
+      b.setAttribute("aria-label", t("qty.pickN", { n: b.dataset.pick }));
+    });
     $("#sheetPrice").textContent = yen(unitPrice(item, selAsArrays(sel)) * qty);
     $$("#sheetOptions .opt").forEach((l) => l.classList.toggle("checked", l.querySelector("input").checked));
   }
@@ -667,6 +671,14 @@
   }
 
   // ---------- カート ----------
+  // カートの数は一覧から直接選べる（＋を何回も押さなくてよい。B-014）。iPhone では回転式の選択が出る
+  const QTY_CHOICES = 20;
+  function qtyOptions(now) {
+    const max = Math.max(QTY_CHOICES, now);
+    let html = "";
+    for (let n = 1; n <= max; n++) html += `<option value="${n}"${n === now ? " selected" : ""}>${n}</option>`;
+    return html;
+  }
   function renderCart() {
     if (!D) return;
     const empty = state.cart.length === 0;
@@ -689,7 +701,7 @@
             <span class="price">${yen(lineTotal(c))}</span>
             <div class="qty">
               <button class="qty-btn" data-dec="${idx}" aria-label="${esc(t("qty.minusItem", { name: nm(item) }))}">−</button>
-              <span aria-label="${esc(t("qty.now", { name: nm(item), n: c.qty }))}">${c.qty}</span>
+              <select class="qty-select" data-qty="${idx}" aria-label="${esc(t("qty.select", { name: nm(item) }))}">${qtyOptions(c.qty)}</select>
               <button class="qty-btn" data-inc="${idx}" aria-label="${esc(t("qty.plusItem", { name: nm(item) }))}" ${c.qty >= 99 ? "disabled" : ""}>＋</button>
             </div>
           </div>
@@ -813,6 +825,12 @@
     es.addEventListener("status", (ev) => {
       const o = JSON.parse(ev.data);
       const changed = state.current?.status !== o.status;
+      // 1品できたら読み上げでも知らせる（B-040）
+      if (state.current?.publicId === o.publicId && o.status === "cooking") {
+        const before = state.current.lines || [];
+        const newly = o.lines.filter((l, i) => l.done && !before[i]?.done);
+        if (newly.length) announce(t("done.lineAnnounce", { names: newly.map(lineName).join(EN() ? ", " : "、") }));
+      }
       if (state.current?.publicId === o.publicId) { state.current = o; renderOrder(); }
       state.history = state.history.map((h) => (h.publicId === o.publicId ? o : h));
       save();
@@ -854,6 +872,11 @@
     $("#doneEta").hidden = !showEta;
     if (showEta) $("#doneEta").textContent = t("done.eta", { n: o.estimatedMinutes, time: hm(new Date(created.getTime() + o.estimatedMinutes * 60000)) });
 
+    // 調理中は、キッチンで1品ずつ付けた「できた」をお客様にも見せる（B-040）
+    const showDone = o.status === "received" || o.status === "cooking";
+    const doneN = showDone ? o.lines.filter((l) => l.done).length : 0;
+    if (doneN > 0) $("#doneMessage").textContent = t("done.linesProgress", { done: doneN, all: o.lines.length });
+
     renderCancel();
     $("#doneDetail").innerHTML = `
       <div class="line"><span>${t(o.mode === "eatin" ? "d.eatin" : "d.takeout")}</span><span>${o.mode === "eatin" ? esc(t("d.table", { n: o.tableNo })) : esc(t("d.pickup", { t: o.pickupTime === "できあがり次第" && EN() ? "ASAP" : o.pickupTime }))}</span></div>
@@ -862,7 +885,7 @@
       ${o.customerName ? `<div class="line"><span>${t("d.name")}</span><span>${esc(t("d.honorific", { name: o.customerName }))}</span></div>` : ""}
       ${o.note ? `<div class="line"><span>${t("d.note")}</span><span>${esc(o.note)}</span></div>` : ""}
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">
-      ${o.lines.map((l) => { const op = lineOpts(l); return `<div class="line"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
+      ${o.lines.map((l) => { const op = lineOpts(l); const ok = showDone && l.done; return `<div class="line${ok ? " line-done" : ""}"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${ok ? ` <span class="done-badge">${esc(t("done.lineDone"))}</span>` : ""}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
       <div class="line" style="font-weight:800;font-size:16px;margin-top:6px"><span>${t("d.total")}</span><span${cancelled ? ' style="text-decoration:line-through;opacity:.6"' : ""}>${yen(o.total)}</span></div>`;
   }
 
@@ -1164,6 +1187,22 @@
     });
     $("#qtyMinus").onclick = () => { state.sheet.qty = Math.max(1, state.sheet.qty - 1); updateSheet(); };
     $("#qtyPlus").onclick = () => { state.sheet.qty = Math.min(20, state.sheet.qty + 1); updateSheet(); };
+    $("#qtyQuick").onclick = (e) => {
+      const b = e.target.closest("[data-pick]");
+      if (!b || !state.sheet) return;
+      state.sheet.qty = +b.dataset.pick;
+      updateSheet();
+    };
+    document.addEventListener("change", (e) => {
+      const sel = e.target.closest?.("select[data-qty]");
+      if (!sel) return;
+      const idx = +sel.dataset.qty;
+      const c = state.cart[idx];
+      const n = Number(sel.value);
+      if (!c || !Number.isInteger(n) || n < 1 || n > 99) return;
+      c.qty = n; save(); renderAll();
+      afterQty(`[data-qty="${idx}"]`, t("qty.now", { name: nm(itemById[c.id]), n }));
+    });
     $("#addToCartBtn").onclick = addFromSheet;
     $("#sheetClose").onclick = closeSheet;
     $("#callClose").onclick = closeSheet;
