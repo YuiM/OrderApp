@@ -372,6 +372,8 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
 .history-card .h-items { font-size: 13px; color: var(--muted); }
 .history-card .h-bottom { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
 .reorder-btn { font-size: 13px; font-weight: 700; color: var(--primary); padding: 6px 12px; border-radius: 10px; background: var(--primary-soft); }
+/* 注文状況の品目ごとの「もう一度」（B-014 段階2）。押しやすいよう高さ 40px */
+.again-btn { margin-top: 4px; min-height: 40px; font-size: 14px; font-weight: 700; color: var(--primary); padding: 6px 14px; border-radius: 10px; background: var(--primary-soft); }
 
 /* Toast */
 /* お知らせは画面の上（見出しのすぐ下）に出す。下のボタン（カート・注文確定・メニューに戻る）に重ならないように */

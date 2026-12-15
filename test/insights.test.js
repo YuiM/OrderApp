@@ -267,3 +267,15 @@ test("数を1タップで選ぶ（B-014）と品目ごとの「できました�
     assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
   }
 });
+
+test("品目ごとの「もう一度」（B-014 段階2）：注文状況の各品目に料理名つきのボタン、カートへ進むバー、文言は日本語と英語の両方", () => {
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(js, /data-again="\$\{i\}" aria-label="\$\{esc\(t\("again\.a11y", \{ name: lineName\(l\), n: l\.qty \}\)\)\}"/, "ボタンに料理名と数");
+  assert.match(js, /else if \(d\.again\) againLine\(\+d\.again\)/, "押すとその品目だけカートへ");
+  assert.match(js, /addToCart\(l\.itemId, l\.options, l\.qty\)/, "数と選択（サイズ・大盛り）も前と同じ");
+  assert.match(js, /\(state\.view === "done" && n === 0\)/, "注文状況でもカートに入っていればカートへ進むバーを出す");
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["again.btn", "again.a11y", "again.added"]) {
+    assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
+  }
+});

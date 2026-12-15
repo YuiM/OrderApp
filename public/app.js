@@ -885,8 +885,21 @@
       ${o.customerName ? `<div class="line"><span>${t("d.name")}</span><span>${esc(t("d.honorific", { name: o.customerName }))}</span></div>` : ""}
       ${o.note ? `<div class="line"><span>${t("d.note")}</span><span>${esc(o.note)}</span></div>` : ""}
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">
-      ${o.lines.map((l) => { const op = lineOpts(l); const ok = showDone && l.done; return `<div class="line${ok ? " line-done" : ""}"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${ok ? ` <span class="done-badge">${esc(t("done.lineDone"))}</span>` : ""}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
+      ${o.lines.map((l, i) => { const op = lineOpts(l); const ok = showDone && l.done; return `<div class="line${ok ? " line-done" : ""}"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${ok ? ` <span class="done-badge">${esc(t("done.lineDone"))}</span>` : ""}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}${canAgain(l) ? `<br><button class="again-btn" type="button" data-again="${i}" aria-label="${esc(t("again.a11y", { name: lineName(l), n: l.qty }))}">${esc(t("again.btn"))}</button>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
       <div class="line" style="font-weight:800;font-size:16px;margin-top:6px"><span>${t("d.total")}</span><span${cancelled ? ' style="text-decoration:line-through;opacity:.6"' : ""}>${yen(o.total)}</span></div>`;
+  }
+
+  // ---------- 品目ごとの「もう一度」（B-014 段階2） ----------
+  // 追加注文（「ビールをあと6本」など）を、メニューを探し直さずに1タップでカートへ。数と選択（サイズ・大盛り）も前と同じ
+  const canAgain = (l) => { const item = itemById[l.itemId]; return !!item && !item.soldOut; };
+  function againLine(i) {
+    const l = state.current?.lines[i];
+    if (!l || !canAgain(l)) return toast(t("reorder.skipped", { n: 1 }));
+    addToCart(l.itemId, l.options, l.qty);
+    save();
+    renderAll();
+    bumpBadge();
+    toast(t("again.added", { name: lineName(l), n: l.qty })); // お知らせ欄は読み上げにも届く（role=status）
   }
 
   // ---------- お客様による取り消し（B-017） ----------
@@ -1080,7 +1093,8 @@
     const n = cartCount();
     const btn = $("#cartBarBtn");
     const inCart = state.view === "cart";
-    $("#bottomBar").hidden = state.view === "done" || state.view === "history" || (inCart && n === 0) || !D;
+    // 注文状況でも、「もう一度」でカートに入れたらそのままカートへ進めるようにする（B-014 段階2）
+    $("#bottomBar").hidden = (state.view === "done" && n === 0) || state.view === "history" || (inCart && n === 0) || !D;
     $("#cartCount").textContent = n;
     $("#cartCount").hidden = inCart;
     $("#cartBarTotal").textContent = D ? yen(cartTotal()) : "";
@@ -1141,7 +1155,7 @@
   // ---------- イベント ----------
   function bind() {
     document.addEventListener("click", (e) => {
-      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-open],[data-mode],[data-reason],[data-aexclude],[data-aopen]");
+      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-again],[data-open],[data-mode],[data-reason],[data-aexclude],[data-aopen]");
       if (!el) return;
       const d = el.dataset;
       if (d.aexclude) excludeAllergens(d.aexclude.split(","));
@@ -1165,6 +1179,7 @@
           state.cart.includes(c) ? t("qty.now", { name, n: c.qty }) : t("qty.removed", { name }));
       } else if (d.remove) { state.cart.splice(+d.remove, 1); save(); renderAll(); toast(t("cart.removed")); }
       else if (d.reorder) { e.stopPropagation(); reorder(+d.reorder); }
+      else if (d.again) againLine(+d.again);
       else if (d.open) openOrder(state.history[+d.open]);
       else if (d.reason) sendCall(d.reason, el);
       else if (d.mode) {
