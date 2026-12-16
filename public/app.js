@@ -463,6 +463,42 @@
     }
   }
 
+  // ---------- メニューの変化をすぐ反映する（B-023） ----------
+  // 売り切れ・受付の停止と再開は、キッチンが操作した時点でサーバーから知らせが届く（/api/menu/events）。
+  // 料理の画面・呼び出し・確認の画面を開いている間や、注文状況の画面では読み直さず、閉じたとき・戻ったときに読み直す
+  let menuPending = false;
+  function refreshMenu() {
+    const ok = !document.hidden && !state.sheet && !state.callOpen && !state.confirmOpen && (state.view === "menu" || state.view === "cart");
+    if (!ok) { menuPending = true; return; }
+    menuPending = false;
+    const wasOpen = D?.shop.ordering.open;
+    loadMenu({ quiet: true }).then(() => {
+      const o = D?.shop.ordering;
+      if (!o || wasOpen === undefined || wasOpen === o.open) return;
+      // 受付が止まった・再開したことを、画面のどこにいても分かるように知らせる
+      const msg = o.open ? t("ordering.resumed") : `${closedText(o.reason)}`;
+      toast(msg);
+      announce(msg);
+    });
+  }
+  function refreshIfPending() { if (menuPending) refreshMenu(); }
+  function startMenuLive() {
+    if (!("EventSource" in window)) return; // 古いブラウザは1分ごとの読み直しだけ
+    const live = new EventSource("/api/menu/events");
+    live.addEventListener("menu", (ev) => {
+      let data = {};
+      try { data = JSON.parse(ev.data); } catch { /* 種類が分からなくても読み直す */ }
+      // 開いている料理の画面の料理が売り切れたら、選び終わる前に閉じて知らせる
+      if (data.type === "item" && data.soldOut && state.sheet?.item.id === data.id) {
+        const name = nm(state.sheet.item);
+        closeSheet();
+        toast(t("sheet.soldOutNow", { name }));
+      }
+      // 大勢のお客様が同時に読み直さないよう、少しずらす
+      setTimeout(refreshMenu, Math.floor(Math.random() * 800));
+    });
+  }
+
   const tableFromUrl = () => params.get("table") || "";
   /** 卓上QRコード（?table=5）で来た場合の有効なテーブル番号。無いか範囲外なら "" */
   const qrTable = () => {
@@ -580,6 +616,7 @@
     state.confirmOpen = false;
     if (sheetReturnFocus?.isConnected) sheetReturnFocus.focus({ preventScroll: true });
     sheetReturnFocus = null;
+    refreshIfPending(); // 開いている間に届いたメニューの変化を反映する（B-023）
   }
   // シート表示中は Tab キーのフォーカスをシート内に閉じ込める（キーボード・読み上げ利用者向け）
   function trapFocus(e) {
@@ -1087,6 +1124,7 @@
     // 画面が変わったら、読み上げの位置を新しい画面の見出しに移す（押したボタンが隠れて位置を見失わないように）。B-018
     if (changed) $("#headerTitle").focus({ preventScroll: true });
     if (view === "history") refreshHistory();
+    if (view === "menu" || view === "cart") refreshIfPending(); // 注文状況の画面にいる間に届いた変化（B-023）
   }
 
   function renderBottomBar() {
@@ -1266,8 +1304,9 @@
       else go(v === "done" ? "menu" : v, false);
     });
     // スリープ復帰時と1分ごとに、売り切れ・受付状況・混雑を最新化（変化があったときだけ再描画）
-    const refresh = () => { if (!document.hidden && !state.sheet && !state.callOpen && !state.confirmOpen && (state.view === "menu" || state.view === "cart")) loadMenu({ quiet: true }); };
+    const refresh = refreshMenu;
     document.addEventListener("visibilitychange", refresh);
+    startMenuLive();
     // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
     let ticks = 0;
     setInterval(() => { ticks++; renderCallBtn(); if ((D && !D.shop.ordering.open) || ticks % 4 === 0) refresh(); }, 15_000);
