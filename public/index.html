@@ -164,6 +164,12 @@
 
     <!-- 下部固定バー -->
     <footer class="bottom-bar" id="bottomBar">
+      <!-- 注文の見守り（B-041）：注文状況の画面を離れても、調理中・できあがりをここに出し続ける -->
+      <button class="order-watch" id="orderWatch" type="button" hidden>
+        <span class="ow-icon" id="orderWatchIcon" aria-hidden="true"></span>
+        <span class="ow-text"><span class="ow-title" id="orderWatchTitle"></span><span class="ow-sub" id="orderWatchSub"></span></span>
+        <span class="ow-go" aria-hidden="true">›</span>
+      </button>
       <button class="btn btn-primary block cart-bar" id="cartBarBtn" disabled>
         <span class="cart-badge" id="cartCount">0</span>
         <span id="cartBarLabel"></span>
@@ -239,6 +245,7 @@
 
   <script src="i18n.js"></script>
   <script src="allergy-search.js"></script>
+  <script src="order-watch.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
