@@ -448,3 +448,35 @@ test("料理の写真（.webp）は image/webp で返す", async () => {
   assert.equal(res.headers.get("content-type"), "image/webp");
   await res.arrayBuffer();
 });
+
+test("売り切れ・受付停止をメニューを開いているお客様にすぐ知らせる（B-023）", async () => {
+  // EventSource 以外（Accept が text/event-stream でない）はすぐ断り、接続を残さない
+  const plain = await fetch(`${base}/api/menu/events`);
+  assert.equal(plain.status, 406);
+  assert.equal((await plain.json()).code, "sse_only");
+
+  const ac = new AbortController();
+  const sse = await fetch(`${base}/api/menu/events`, { headers: { Accept: "text/event-stream" }, signal: ac.signal });
+  assert.equal(sse.status, 200);
+  const reader = sse.body.getReader();
+  const got = [];
+  const reading = (async () => {
+    let buf = "";
+    const dec = new TextDecoder();
+    while (got.length < 3) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value);
+      for (const m of buf.matchAll(/event: menu\ndata: (.+)\n\n/g)) got.push(JSON.parse(m[1]));
+      buf = buf.slice(buf.lastIndexOf("\n\n") + 2);
+    }
+  })();
+  await new Promise((r) => setTimeout(r, 50));
+  await req("/api/kitchen/items/a1", { method: "PATCH", key: KEY, body: { soldOut: true } });
+  await req("/api/kitchen/ordering", { method: "PATCH", key: KEY, body: { paused: true } });
+  await req("/api/kitchen/ordering", { method: "PATCH", key: KEY, body: { paused: false } });
+  await Promise.race([reading, new Promise((r) => setTimeout(r, 2000))]);
+  ac.abort();
+  await req("/api/kitchen/items/a1", { method: "PATCH", key: KEY, body: { soldOut: false } });
+  assert.deepEqual(got, [{ type: "item", id: "a1", soldOut: true }, { type: "ordering" }, { type: "ordering" }]);
+});

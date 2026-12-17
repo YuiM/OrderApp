@@ -61,7 +61,7 @@ export function createApp({
   const opts = () => ({ hoursEnforced });
 
   // ---------- Server-Sent Events ----------
-  const clients = new Set(); // {res, ip, kind: 'kitchen' | 'order', publicId?}
+  const clients = new Set(); // {res, ip, kind: 'kitchen' | 'order' | 'menu', publicId?}
 
   function sseOpen(req, res, meta) {
     const ip = clientIp(req);
@@ -87,6 +87,11 @@ export function createApp({
   }
   function toKitchen(event, data) {
     for (const c of clients) if (c.kind === "kitchen") send(c, event, data);
+  }
+  /** メニューの変化（売り切れ・受付の停止と再開・季節）を、メニューを開いているお客様に知らせる（B-023）。
+   *  中身は変わった種類だけ。お客様の画面は知らせを受けて /api/menu を読み直す（金額・在庫はサーバーの値を使う） */
+  function publishMenu(data) {
+    for (const c of clients) if (c.kind === "menu") send(c, "menu", data);
   }
   function publishOrder(order, event) {
     for (const c of clients) {
@@ -233,6 +238,14 @@ export function createApp({
 
     // ===== お客様向け =====
     if (m === "GET" && p === "/api/menu") return json(req, res, 200, getMenu(db, { now, ...opts() }));
+    // メニューの変化のリアルタイム配信（B-023）。EventSource 以外（Accept が text/event-stream でない）は
+    // 接続を持ち続けずにすぐ断る（検査ツールやリンクの先読みで接続が残らないように）
+    if (m === "GET" && p === "/api/menu/events") {
+      if (!String(req.headers.accept || "").includes("text/event-stream")) {
+        throw new HttpError(406, "このURLは EventSource（text/event-stream）で開いてください", "sse_only");
+      }
+      return sseOpen(req, res, { kind: "menu" });
+    }
 
     if (m === "POST" && p === "/api/orders") {
       limited(orderIpLimiter.take(clientIp(req)), "短時間に多くの注文があったため、しばらくお待ちください");
@@ -335,6 +348,7 @@ export function createApp({
         const change = setSoldOut(db, match[1], body.soldOut);
         logger.info("sold out", change);
         toKitchen("item", change);
+        publishMenu({ type: "item", ...change });
         return json(req, res, 200, change);
       }
 
@@ -347,6 +361,7 @@ export function createApp({
         const season = setSeasonMode(db, body.seasonMode);
         logger.info("season", { mode: season.mode, season: season.id });
         toKitchen("season", season);
+        publishMenu({ type: "season" });
         return json(req, res, 200, { season });
       }
 
@@ -356,6 +371,7 @@ export function createApp({
         const ordering = setOrdering(db, body, now, opts());
         logger.info("ordering", { paused: ordering.paused });
         toKitchen("ordering", ordering);
+        publishMenu({ type: "ordering" });
         return json(req, res, 200, ordering);
       }
 
