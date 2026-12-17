@@ -279,3 +279,58 @@ test("品目ごとの「もう一度」（B-014 段階2）：注文状況の各�
     assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
   }
 });
+
+// ---------------- お客様：注文の見守り（B-041） ----------------
+test("注文の見守り（B-041）：注文状況の画面を離れても、できあがりを最優先に帯へ出し、見守る接続は3件まで", async () => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/order-watch.js", import.meta.url), "utf8"), ctx);
+  const { watchTargets, watchSummary } = ctx.orderWatch;
+  const now = Date.parse("2026-12-17T12:00:00+09:00");
+  const ago = (min) => new Date(now - min * 60_000).toISOString();
+  const o = (id, status, min, lines = [{ done: false }]) => ({ publicId: id, orderNo: Number(id.slice(1)), status, createdAt: ago(min), lines });
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+
+  // 何もなければ帯は出さない
+  assert.equal(watchSummary([], now, []), null);
+  assert.equal(watchSummary([o("n1", "served", 5), o("n2", "cancelled", 5)], now, []), null, "提供済み・取り消しは出さない");
+  assert.equal(watchSummary([o("n3", "cooking", 200)], now, []), null, "3時間より前の注文は出さない");
+
+  // 調理中：品目ごとの「できました」の数
+  const cooking = o("n4", "cooking", 10, [{ done: true }, { done: false }, { done: false }]);
+  assert.deepEqual(plain(watchSummary([cooking], now, [])), { order: plain(cooking), kind: "cooking", done: 1, all: 3, others: 0 });
+
+  // できあがりは新しい受付より優先。見たできあがりは帯から外す
+  const ready = o("n5", "ready", 20, [{ done: true }, { done: true }]);
+  const fresh = o("n6", "received", 1);
+  const s = watchSummary([fresh, ready], now, []);
+  assert.equal(s.order.publicId, "n5");
+  assert.equal(s.kind, "ready");
+  assert.equal(s.done, 2);
+  assert.equal(s.others, 1);
+  assert.equal(watchSummary([fresh, ready], now, ["n5"]).order.publicId, "n6");
+
+  // 見守る接続：開いている注文 → まだ見ていないできあがり → 新しい順の受付・調理中、最大3件
+  const many = [o("a1", "received", 1), o("a2", "cooking", 2), o("a3", "received", 3), o("a4", "ready", 4), o("a5", "served", 5)];
+  assert.deepEqual(plain(watchTargets(many, now, null, [])), ["a4", "a1", "a2"]);
+  assert.deepEqual(plain(watchTargets(many, now, many[4], [])), ["a5", "a4", "a1"], "開いている注文（提供済みで未会計も）は必ず見守る");
+  assert.deepEqual(plain(watchTargets(many, now, null, ["a4"])), ["a1", "a2", "a3"]);
+  assert.deepEqual(plain(watchTargets([{ ...o("z1", "served", 1), settledAt: ago(0) }], now, null, [])), [], "会計済みは見守らない");
+});
+
+test("注文の見守り（B-041）：帯の部品、app.js より先の読み込み、文言は日本語と英語の両方", async (t) => {
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(html, /<button class="order-watch" id="orderWatch" type="button" hidden>/, "下のバーに帯（ボタン）がある");
+  assert.ok(html.indexOf("order-watch.js") > 0 && html.indexOf("order-watch.js") < html.indexOf("\"app.js\""), "app.js より先に読み込む");
+  const s = await start(); t.after(s.close);
+  const res = await fetch(s.base + "/order-watch.js");
+  assert.equal(res.status, 200);
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(js, /syncWatch\(\); \/\/ 注文状況の画面を離れても/, "画面を移っても見守りを続ける");
+  assert.doesNotMatch(js, /if \(view !== "done"\) stopLive\(\)/, "注文状況の画面を離れても接続を切らない");
+  assert.match(js, /\$\("#orderWatchTitle"\)\.textContent = /, "帯の文字は textContent で入れる");
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["watch.ready", "watch.cooking", "watch.received", "watch.progress", "watch.open", "watch.others", "watch.readyA11y"]) {
+    assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
+  }
+});

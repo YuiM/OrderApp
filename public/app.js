@@ -849,33 +849,83 @@
   // ---------- 注文状況 ----------
   // 取消、または「提供済みかつ会計済み」になったら、それ以上状態は変わらない（会計は提供後に行われることが多い）
   const isFinished = (o) => o.status === "cancelled" || (o.status === "served" && !!o.settledAt);
-  let es = null;
-  function stopLive() { es?.close(); es = null; }
+  // ---------- 注文の見守り（B-041） ----------
+  // 注文状況の画面を離れても（メニューで追加を探す・カートを見る）、調理中の注文を見守り、
+  // できあがったら下の帯・振動・読み上げで知らせる。どれを見守るかは order-watch.js
+  const watchers = new Map(); // publicId → EventSource
+  const seenReady = []; // できあがりのあとに注文状況の画面で見た注文（帯から外す）
+  const viewingOrder = (id) => state.view === "done" && state.current?.publicId === id;
+  const setDoneLive = (open) => {
+    if (open) $("#doneLive").innerHTML = `<span class="live-dot"></span>${esc(t("done.live"))}`;
+    else $("#doneLive").textContent = t("done.reconnect");
+  };
+  function syncWatch() {
+    const current = state.view === "done" ? state.current : null;
+    const want = window.orderWatch.watchTargets(state.history, Date.now(), current, seenReady);
+    for (const [id, src] of watchers) if (!want.includes(id)) { src.close(); watchers.delete(id); }
+    for (const id of "EventSource" in window ? want : []) {
+      const old = watchers.get(id);
+      if (old && old.readyState !== EventSource.CLOSED) continue;
+      old?.close();
+      const src = new EventSource(`/api/orders/${id}/events`);
+      src.addEventListener("status", (ev) => onStatus(JSON.parse(ev.data)));
+      src.onopen = () => { if (viewingOrder(id)) setDoneLive(true); };
+      src.onerror = () => { if (viewingOrder(id)) setDoneLive(false); };
+      watchers.set(id, src);
+    }
+    if (current && watchers.get(current.publicId)?.readyState === EventSource.OPEN) setDoneLive(true);
+    renderWatch();
+  }
+  function onStatus(o) {
+    const before = state.history.find((h) => h.publicId === o.publicId) || (state.current?.publicId === o.publicId ? state.current : null);
+    const changed = !!before && before.status !== o.status;
+    const viewing = viewingOrder(o.publicId);
+    // 1品できたら読み上げでも知らせる（B-040）
+    if (viewing && o.status === "cooking") {
+      const prev = state.current.lines || [];
+      const newly = o.lines.filter((l, i) => l.done && !prev[i]?.done);
+      if (newly.length) announce(t("done.lineAnnounce", { names: newly.map(lineName).join(EN() ? ", " : "、") }));
+    }
+    if (state.current?.publicId === o.publicId) { state.current = o; if (viewing) renderOrder(); }
+    state.history = state.history.map((h) => (h.publicId === o.publicId ? o : h));
+    save();
+    if (changed && o.status === "ready") {
+      vibrate([100, 60, 100]);
+      if (viewing) toast(t("done.readyToast"));
+      // 別の画面にいるときは、すぐ消えるお知らせでなく下の帯に残し、読み上げでも知らせる
+      else announce(t("watch.readyA11y", { no: pad(o.orderNo), msg: t(o.mode === "eatin" ? "done.readyEatin" : "done.readyTakeout") }));
+    }
+    if (viewing && o.status === "ready" && !seenReady.includes(o.publicId)) seenReady.push(o.publicId);
+    if (state.view === "history") renderHistory();
+    syncWatch();
+  }
+  // 下の帯：いちばん大事な注文を1つ（できあがり＞いちばん新しい調理中・受付）。押すと注文状況の画面へ
+  function renderWatch() {
+    const btn = $("#orderWatch");
+    const s = state.view === "menu" || state.view === "cart" ? window.orderWatch.watchSummary(state.history, Date.now(), seenReady) : null;
+    const was = !btn.hidden;
+    btn.hidden = !s;
+    document.body.classList.toggle("has-watch", !!s);
+    if (s) {
+      const o = s.order;
+      btn.dataset.watch = o.publicId;
+      btn.className = `order-watch ${s.kind}`;
+      $("#orderWatchIcon").textContent = s.kind === "ready" ? "🍽" : s.kind === "cooking" ? "🍳" : "🧾";
+      $("#orderWatchTitle").textContent = t(`watch.${s.kind}`, { no: pad(o.orderNo) });
+      const sub = s.kind === "ready" ? t(o.mode === "eatin" ? "done.readyEatin" : "done.readyTakeout")
+        : s.done > 0 ? t("watch.progress", { done: s.done, all: s.all }) : t("watch.open");
+      $("#orderWatchSub").textContent = sub + (s.others > 0 ? t("watch.others", { n: s.others }) : "");
+      btn.setAttribute("aria-label", `${$("#orderWatchTitle").textContent}${EN() ? ". " : "。"}${$("#orderWatchSub").textContent}`);
+    }
+    if (was !== !btn.hidden) renderBottomBar();
+  }
 
   function openOrder(order, push = true) {
     state.current = order;
+    if (order?.status === "ready" && !seenReady.includes(order.publicId)) seenReady.push(order.publicId);
     renderOrder();
+    if (isFinished(order)) $("#doneLive").textContent = "";
     go("done", push);
-    stopLive();
-    if (isFinished(order)) return;
-    es = new EventSource(`/api/orders/${order.publicId}/events`);
-    es.addEventListener("status", (ev) => {
-      const o = JSON.parse(ev.data);
-      const changed = state.current?.status !== o.status;
-      // 1品できたら読み上げでも知らせる（B-040）
-      if (state.current?.publicId === o.publicId && o.status === "cooking") {
-        const before = state.current.lines || [];
-        const newly = o.lines.filter((l, i) => l.done && !before[i]?.done);
-        if (newly.length) announce(t("done.lineAnnounce", { names: newly.map(lineName).join(EN() ? ", " : "、") }));
-      }
-      if (state.current?.publicId === o.publicId) { state.current = o; renderOrder(); }
-      state.history = state.history.map((h) => (h.publicId === o.publicId ? o : h));
-      save();
-      if (changed && o.status === "ready") { vibrate([100, 60, 100]); toast(t("done.readyToast")); }
-      if (isFinished(o)) stopLive();
-    });
-    es.onopen = () => { $("#doneLive").innerHTML = `<span class="live-dot"></span>${esc(t("done.live"))}`; };
-    es.onerror = () => { $("#doneLive").textContent = t("done.reconnect"); };
   }
 
   // 注文時点の日本語名の代わりに、表示中の言語の名前を使う
@@ -1106,7 +1156,6 @@
   // ---------- 画面遷移 ----------
   const TITLES = { menu: ["", ""] };
   function go(view, push = true) {
-    if (view !== "done") stopLive();
     // 前の画面のお知らせ（「カートに追加しました」など）を次の画面に持ち越さない
     const changed = view !== state.view;
     if (changed) { clearTimeout(toastTimer); $("#toast").classList.remove("show"); }
@@ -1123,6 +1172,7 @@
     renderAll();
     // 画面が変わったら、読み上げの位置を新しい画面の見出しに移す（押したボタンが隠れて位置を見失わないように）。B-018
     if (changed) $("#headerTitle").focus({ preventScroll: true });
+    syncWatch(); // 注文状況の画面を離れても、調理中の注文は見守り続ける（B-041）
     if (view === "history") refreshHistory();
     if (view === "menu" || view === "cart") refreshIfPending(); // 注文状況の画面にいる間に届いた変化（B-023）
   }
@@ -1132,7 +1182,10 @@
     const btn = $("#cartBarBtn");
     const inCart = state.view === "cart";
     // 注文状況でも、「もう一度」でカートに入れたらそのままカートへ進めるようにする（B-014 段階2）
-    $("#bottomBar").hidden = (state.view === "done" && n === 0) || state.view === "history" || (inCart && n === 0) || !D;
+    const hideCart = (state.view === "done" && n === 0) || state.view === "history" || (inCart && n === 0) || !D;
+    btn.hidden = hideCart;
+    // 注文の見守りの帯（B-041）があれば、カートが空でもバーごとは隠さない
+    $("#bottomBar").hidden = hideCart && $("#orderWatch").hidden;
     $("#cartCount").textContent = n;
     $("#cartCount").hidden = inCart;
     $("#cartBarTotal").textContent = D ? yen(cartTotal()) : "";
@@ -1291,6 +1344,10 @@
     $("#confirmSend").onclick = () => { closeSheet(); placeOrder(); };
     $("#backBtn").onclick = () => (history.length > 1 && history.state?.view !== "menu" ? history.back() : go("menu"));
     $("#historyBtn").onclick = () => go("history");
+    $("#orderWatch").onclick = () => {
+      const o = state.history.find((h) => h.publicId === $("#orderWatch").dataset.watch);
+      if (o) openOrder(o);
+    };
     $("#callBtn").onclick = openCall;
     $("#tableSelect").addEventListener("change", renderCallBtn);
     $("#searchInput").addEventListener("input", (e) => { state.query = e.target.value; renderMenu(); });
@@ -1306,10 +1363,12 @@
     // スリープ復帰時と1分ごとに、売り切れ・受付状況・混雑を最新化（変化があったときだけ再描画）
     const refresh = refreshMenu;
     document.addEventListener("visibilitychange", refresh);
+    // 画面に戻ったら、切れていた見守りの接続をつなぎ直す（つないだ時点の状況がすぐ届く）。B-041
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) syncWatch(); });
     startMenuLive();
     // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
     let ticks = 0;
-    setInterval(() => { ticks++; renderCallBtn(); if ((D && !D.shop.ordering.open) || ticks % 4 === 0) refresh(); }, 15_000);
+    setInterval(() => { ticks++; renderCallBtn(); if (ticks % 4 === 0) syncWatch(); if ((D && !D.shop.ordering.open) || ticks % 4 === 0) refresh(); }, 15_000);
 
     $("#allergenBtn").addEventListener("click", () => {
       const panel = $("#allergenPanel");
