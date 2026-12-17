@@ -98,6 +98,13 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+  /api/menu/events:
+    get:
+      summary: メニューの変化のリアルタイム配信（SSE）。売り切れ（type item）・受付の停止と再開（ordering）・季節（season）
+      description: Accept に text/event-stream がない要求は 406（code sse_only）ですぐ断る。届いたら /api/menu を読み直す
+      responses:
+        "200": { description: text/event-stream }
+        "406": { $ref: "#/components/responses/Error" }
   /api/orders/{publicId}:
     get:
       summary: 注文状況
