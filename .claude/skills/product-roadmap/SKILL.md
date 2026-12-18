@@ -23,7 +23,7 @@ description: OrderApp の週1回のロードマップ作り。5人全員でペ�
 
 ## 3. ふり返る材料を集める
 
-- `~/.cache/order-app-weekly/` の直近7日のレポート：注文の成功率、タップ数（最短・平均・最大）、サーバーエラー、ペルソナごとの「いちばん困ったこと」の推移
+- `/Users/yuichiromori/GitApp/daily-reports/` の直近7日の日次レポート（2026-12-08 からはここに書いている。`~/.cache/order-app-weekly/` は 12-07 で止まっている）と、週の振り返りの呼び出し元が集めた材料：注文の成功率、タップ数（最短・平均・最大）、サーバーエラー、ペルソナごとの「いちばん困ったこと」の推移
 - この1週間にマージした PR：`gh pr list --state merged --search "merged:>=YYYY-MM-DD" --json number,title,mergedAt`
 - [docs/backlog.md](../../../docs/backlog.md)：未着手の数と内訳、長く残っている項目。1週間で完了した数は [docs/backlog-done.md](../../../docs/backlog-done.md)
 - `gh run list --workflow security.yml --limit 5`、Dependabot の PR やアラート（`gh pr list --author app/dependabot`）
