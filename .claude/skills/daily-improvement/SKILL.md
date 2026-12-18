@@ -9,6 +9,8 @@ description: OrderApp の毎日の自動改善。その日のペルソナ2人で
 
 **ユーザーの指示（2026-12-04、2026-12-05 に毎日へ変更）**：ブランチ作成・コミット・プッシュ・PR 作成までは確認せずに進めてよい。**ユーザーに聞くのは「マージするかどうか」だけ。** マージ、GitHub の設定変更、費用がかかることは自分で決めない。
 
+**共通スキル `daily-improve`（定期実行・「Go」）から使うときは、そちらの流れと共通 CLAUDE.md の「マージの決まり」が優先**（2026-12-07 のユーザーの指示）：`daily/` の PR は CI がすべて合格し、確認役のレビューを通したら、聞かずにマージする。下の「マージするか聞く」は、このスキルを単独で頼まれたときだけ（2026-12-19：この文書が古いままで、毎日の回の流れと食い違っていた）。
+
 ## 「Go」と言われたとき
 
 **ユーザーの指示（2026-12-06）**：「自動改善は私が Go と言ったらやりましょう。それ以外は毎日11時に実施しましょう。」 Go は曜日に関係なく、このスキルを今のセッションですぐに最後まで行う（11時の定期実行はそのまま続く）。Go のときの流れ（2026-12-06 のユーザーの指示）：
@@ -29,8 +31,9 @@ description: OrderApp の毎日の自動改善。その日のペルソナ2人で
 1. `git status` で未コミットの変更がないか確かめる。あれば触らず、どのブランチのどのファイルかを報告して終える（ユーザーの作業中かもしれない）
    - 自動作業以外で開いている PR（`fix/…` `feature/…` など）も `gh pr list --state open` で確かめ、報告に CI の結果と「マージしますか？」を添える。そのブランチには触らない
 2. `git switch main && git pull --ff-only`
-3. [docs/roadmap.md](../../../docs/roadmap.md) の「今週（Now）」を読む。今日の改善はこれに沿って選ぶ
-4. 自動作業の PR が開いたままか確かめる：`gh pr list --state open --json number,title,headRefName` で、タイトルが `Daily improvements` `Weekly improvements` `Weekly roadmap` で始まるもの
+3. **バックログの「PR中」を最新にする**（2026-12-19：前の日にマージした B-004・B-042 が「PR中（daily/…）」のまま1日残った）：`gh pr list --state merged --limit 5 --json number,headRefName` で、`docs/backlog.md` の「PR中（ブランチ名）」をマージ済みの PR 番号に直し「#N（マージ済み）」にする。この直しは今日のブランチのコミットに含める
+4. [docs/roadmap.md](../../../docs/roadmap.md) の「今週（Now）」を読む。今日の改善はこれに沿って選ぶ
+5. 自動作業の PR が開いたままか確かめる：`gh pr list --state open --json number,title,headRefName` で、タイトルが `Daily improvements` `Weekly improvements` `Weekly roadmap` で始まるもの
    - **開いている PR がある場合**：新しい実装は始めない（PR が積み重なって競合するため）。その PR のブランチに切り替え、`main` を取り込む（`git merge origin/main`、rebase や force-push はしない）。`persona-test` だけを行い、バックログの更新をそのブランチにコミット・プッシュする。報告では、その PR をマージするかどうかを聞く
    - **開いている PR がない場合**：`main` から `daily/YYYY-MM-DD`（今日の日付）のブランチを作る
 
