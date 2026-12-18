@@ -385,7 +385,14 @@ test("一緒にいかが？（B-004）：テイクアウトと昼はお酒を勧
   const night = suggest(items, [by("マルゲリータ")], { hour: 20, ok });
   assert.ok(night.length <= 4 && night.every((x) => items.find((i) => i.id === x.id).name !== "ティラミス"));
   assert.ok(!night.some((x) => items.find((i) => i.id === x.id).name === "マルゲリータ"));
-  assert.deepEqual([...suggest(items, [], { hour: 20 }).map((x) => x.reason)], ["popular", "soft", "starter", "starter"]);
+  // 合う組み合わせがないときの理由は、選ばれたお酒そのものから（季節限定なら「季節のお酒」。確認役の指摘 2026-12-18）
+  for (const x of suggest(items, [by("カルボナーラ")], { hour: 19 }).filter((y) => isAlcohol(items.find((i) => i.id === y.id)))) {
+    const it = items.find((i) => i.id === x.id);
+    assert.equal(x.reason, (it.seasons || []).length ? "season" : "popular", `${it.name} の理由`);
+  }
+  const nonSeasonal = items.filter((i) => !(i.seasons || []).length);
+  const first = suggest(nonSeasonal, [by("カルボナーラ")], { hour: 19 })[0];
+  assert.equal(first.reason, "popular");
 });
 
 test("一緒にいかが？（B-004）：app.js より先に読み込み、理由の文言は日本語と英語の両方", async (t) => {
@@ -397,4 +404,24 @@ test("一緒にいかが？（B-004）：app.js より先に読み込み、理�
   for (const k of ["spicy", "seafood", "meat", "pizza", "season", "popular", "soft", "lunch", "takeout", "dessert", "coffee", "snack", "starter"]) {
     assert.equal(src.split(`"upsell.why.${k}"`).length - 1, 2, `upsell.why.${k} が日本語と英語の両方にある`);
   }
+});
+
+test("メニュー検索（B-042）：2語目以降の英単語も語の先頭として当て、語の途中には当てない", async () => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/search-text.js", import.meta.url), "utf8"), ctx);
+  const { normalize, wordsText, hasWord } = ctx.searchText;
+  const lemonade = wordsText("自家製レモネード House Lemonade Refreshing lemonade made with Sicilian lemons.");
+  assert.ok(hasWord(lemonade, "lemonade"), "House Lemonade に lemonade が当たる");
+  const water = wordsText("San Pellegrino Sparkling mineral water (500ml).");
+  assert.ok(hasWord(water, "water") && hasWord(water, "mineral"));
+  assert.ok(hasWord(wordsText("Panna Cotta"), "cotta"));
+  const latte = wordsText("Caffè Latte Espresso with steamed milk.");
+  assert.ok(!hasWord(latte, "tea"), "steamed に tea は当たらない");
+  assert.ok(hasWord(latte, "caffe"), "アクセント記号を無視する");
+  assert.ok(hasWord(wordsText("ハウスワイン（白）"), normalize("ワイン白")), "日本語は区切りを除いて部分一致");
+  assert.ok(hasWord(wordsText("ハウスワイン（赤） House Red Wine"), normalize("red wine")), "空白を含む言い方も語の先頭から");
+  assert.equal(normalize("カルボナーラ"), normalize("かるぼなーら"));
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("search-text.js") > 0 && html.indexOf("search-text.js") < html.indexOf("\"app.js\""), "app.js より先に読み込む");
 });

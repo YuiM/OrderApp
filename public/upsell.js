@@ -44,7 +44,7 @@
     const push = (pred, n, reason) => {
       for (const i of usable.filter((x) => !taken.has(x.id) && pred(x)).sort(rank).slice(0, n)) {
         taken.add(i.id);
-        out.push({ id: i.id, reason });
+        out.push({ id: i.id, reason: typeof reason === "function" ? reason(i) : reason });
       }
     };
     const hasFood = has((i) => FOOD.includes(i.cat));
@@ -57,7 +57,8 @@
         if (has(isSeafood)) push(isWhiteWine, 1, "seafood");
         if (has(isMeat)) push(isRedWine, 1, "meat");
         if (has((i) => i.cat === "pizza")) push(isBeer, 1, "pizza");
-        if (out.length === 0) push(isAlcohol, 1, cart.some((i) => (i.seasons || []).length) ? "season" : "popular");
+        // 理由は選ばれたお酒そのものから（季節限定なら「季節のお酒」、それ以外は「人気のお酒」）
+        if (out.length === 0) push(isAlcohol, 1, (i) => ((i.seasons || []).length ? "season" : "popular"));
         push(isSoft, 1, "soft");
       } else {
         push(isSoft, 2, o.takeout ? "takeout" : "lunch");

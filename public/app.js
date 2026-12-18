@@ -247,11 +247,8 @@
 
   // ---------- 検索 ----------
   // 全角/半角・大文字/小文字・カタカナ/ひらがな・アクセント記号・区切り記号の違いを無視する
-  const SEP = /[\s・･\-‐－()（）「」]+/g;
-  const fold = (str) => String(str ?? "").normalize("NFKC").toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
-    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-  const normalize = (str) => fold(str).replace(SEP, "");
+  // 文字の揃え方と語の先頭の判定は search-text.js（単体テスト付き）
+  const { normalize, wordsText, hasWord } = window.searchText;
   // よくある言い換え（検索語 → 一緒に探す語）
   const SEAFOOD = ["シーフード", "魚介", "海鮮", "えび", "海老", "牡蠣", "鮮魚", "seafood", "shrimp", "prawn", "oyster", "fish", "pescatore"];
   const CHEESE = ["チーズ", "モッツァレラ", "フォルマッジ", "パルミジャーノ", "ペコリーノ", "マスカルポーネ", "リコッタ", "ブッラータ",
@@ -310,16 +307,9 @@
     const s = D.shop.season || {};
     return ["季節限定", "期間限定", "限定", "seasonal", "limited", s.name, s.en?.name];
   };
-  // 区切り（空白・記号）を除いた文字列と、語の始まりの位置（「House Lemonade」の「lemonade」も語の先頭として当てる）
-  const searchText = (i) => {
-    const words = fold([i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags,
-      ...i.tags.map((x) => D.i18n?.en.tags[x]), D.categories.find((c) => c.id === i.cat)?.name,
-      D.categories.find((c) => c.id === i.cat)?.en, ...(isSeasonal(i) ? seasonWords() : [])].join(" ")).split(SEP).filter(Boolean);
-    const starts = new Set();
-    let flat = "";
-    for (const w of words) { starts.add(flat.length); flat += w; }
-    return Object.assign(new String(flat), { starts });
-  };
+  const searchText = (i) => wordsText([i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags,
+    ...i.tags.map((x) => D.i18n?.en.tags[x]), D.categories.find((c) => c.id === i.cat)?.name,
+    D.categories.find((c) => c.id === i.cat)?.en, ...(isSeasonal(i) ? seasonWords() : [])].join(" "));
   function matchesQuery(item, query) {
     const text = searchText(item);
     const whole = normalize(query);
@@ -333,15 +323,6 @@
       const alts = [w, ...(SYNONYMS[w] || [])];
       return alts.some((a) => a && hasWord(text, a));
     });
-  }
-  // 英字の語は単語の先頭から当てる（「tea」が「steamed」に当たらないように。B-039）。日本語は今までどおり部分一致
-  // 区切りを除いた文字列の中でも、元の語の始まり（text.starts）なら当てる（B-042：「lemonade」「water」が0件だった）
-  function hasWord(text, word) {
-    if (!/^[a-z0-9]/.test(word)) return text.includes(word);
-    for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-      if (at === 0 || !/[a-z0-9]/.test(text[at - 1]) || text.starts?.has(at)) return true;
-    }
-    return false;
   }
 
   // ---------- アレルギーの言葉での検索（B-037） ----------
