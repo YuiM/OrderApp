@@ -3,12 +3,18 @@
 イタリアンレストラン向けのモバイルオーダーシステムです。お客様が自分のスマホで注文し、キッチンとレジがリアルタイムに受け取ります。
 
 - **お客様画面**（スマホ向け）：メニュー → オプション選択 → カート → 注文 → 調理状況をリアルタイム表示
-  - 料理画像、季節メニュー、アレルギー（特定原材料8品目）での絞り込み、注文履歴と「もう一度注文」
-  - **日本語 / English**、**スタッフを呼ぶ**、「一緒にいかがですか？」の提案、**できあがり時間の目安**、**文字を大きく**
-- **キッチン・レジ画面**（タブレット・PC向け）：新しい注文と**スタッフ呼び出し**を通知音つきで受信、調理状況の更新、**テーブルごとのお会計**、品切れ、**注文受付の一時停止**、季節の切り替え、本日の売上
-
-国内外の類似サービスを調べて取り入れた改善と、その根拠は [docs/research.md](docs/research.md) にまとめています。
+  - 料理画像、季節メニュー、アレルギー（特定原材料8品目）での絞り込み
+  - **検索**：日本語・英語のどちらでも、ひらがな・カタカナ・全角半角の違いを気にせず探せる。「卵なし」「egg free」のようなアレルギーの言葉で、その食材を使っていない料理を出す。「おすすめ」「お酒」でも探せる
+  - **日本語 / English**、**スタッフを呼ぶ**、**できあがり時間の目安**、**文字を大きく**、スクリーンリーダーの読み上げで注文を最後まで進められる
+  - 「一緒にいかが？」の提案：時間帯・店内かテイクアウトか・カートの料理で選び、理由を添える（テイクアウトと昼はノンアルコールだけ、夜の店内は料理に合うお酒など）
+  - 数量を1タップで選べる（大人数のまとめ注文向け）。注文履歴から品目ごとに「もう一度」で追加注文
+  - **調理が始まる前なら、お客様が自分で注文を取り消せる**
+  - 注文状況の画面を離れてメニューを見ている間も、「できあがり」を画面の下の帯で知らせる
+  - 売り切れ・注文受付の一時停止は、開いているメニュー画面にすぐ届く
+- **キッチン・レジ画面**（タブレット・PC向け）：新しい注文と**スタッフ呼び出し**を通知音つきで受信、調理状況の更新、**「いま作るもの」（料理ごとの合計）**、**品目ごとの「できた」**、お客様の取り消しのお知らせ、**テーブルごとのお会計**、品切れ、**注文受付の一時停止**、季節の切り替え、本日の売上
 - **バックエンド**：Node.js + SQLite。Node 標準機能だけで動くため `npm install` は不要です
+
+国内外の類似サービスを調べて取り入れた改善と、その根拠は [docs/research.md](docs/research.md) にまとめています。これから何をするかは [docs/roadmap.md](docs/roadmap.md)（今週・次の1か月）と [docs/backlog.md](docs/backlog.md) にあります。
 
 **決済機能はありません。** お会計はレジで行います（店内飲食はお帰りの際、テイクアウトはお受け取りの際）。レジでは、キッチン画面の「お会計」タブでテーブルごとの合計を確認し、「会計済みにする」を押します。
 
@@ -20,6 +26,8 @@
 - [設定（環境変数）](#設定環境変数)
 - [セキュリティ](#セキュリティ)
 - [季節メニュー](#季節メニュー)
+- [料理画像](#料理画像)
+- [英語対応](#英語対応)
 - [アレルギー表示](#アレルギー表示)
 - [想定規模と性能](#想定規模と性能)
 - [開発](#開発)
@@ -50,12 +58,15 @@ npm start
 | --- | --- |
 | 開店前 | キッチン画面にログイン（ログインは12時間有効）。品切れの商品を「メニュー管理」でオフにする |
 | 注文が入る | 通知音が鳴り「新規受付」に表示される →「調理開始」→「できあがり」→「提供済み」。お客様に伝えた「目安」を過ぎると赤く表示される |
+| 何を作るか | 画面上部の「いま作るもの」で、新規受付と調理中の注文を料理ごとに合計して見られる。品目ごとに「できた」を付けられ、全部できると注文ごと「できあがり」になる |
+| お客様が取り消した | 調理開始の前なら、お客様が自分の画面から取り消せる。取り消されるとキッチン画面にお知らせが出る |
 | スタッフ呼び出し | 画面上部に「💧 5番 お水」のように表示され、通知音が鳴る。席に伺ったら「対応済み」 |
 | 厨房が混雑 | 画面上部の「🟢 注文受付中」を押すと受付を一時停止。お客様の画面に、入力したメッセージが表示される |
 | お会計 | 「お会計」タブで、テーブルごとの合計（追加注文もまとめて表示）を確認し、レジで精算したら「会計済みにする」 |
 | 打ち間違い | 「本日の注文」タブで、会計を「取消」して未会計に戻せる。状態も「戻す」で1つ前に戻せる |
 | 閉店後 | 「本日の注文」タブで、売上・会計済み/未会計・人気メニューを確認 |
 
+- 品切れ・受付停止の切り替えは、お客様が開いているメニュー画面にすぐ反映されます（カートに入っていた料理が売り切れたら、カートから外してお知らせします）。
 - ラストオーダー（21:30）を過ぎると、お客様の画面に案内が出て、注文できなくなります。
 - 会計済みの注文は取り消せません。返金するときは、先に会計を取り消してください。
 
@@ -221,13 +232,20 @@ npm run load:lunch -- --url=http://localhost:3117 --key=<KITCHEN_KEY> --crowd=30
 
 ```bash
 npm run dev      # ファイルを保存すると自動で再起動
-npm test         # テスト（45件。DBはメモリ上に作るので、実データには影響しません）
-npm run check    # 構文チェック + テスト
+npm test         # テスト（DBはメモリ上に作るので、実データには影響しません）
+npm run check    # 構文チェック + テスト（push の前に必ず。CI と同じ）
+npm run persona:run -- --url=http://localhost:3117 --key=<KITCHEN_KEY>   # ペルソナ5人の台本を API で流す（テスト用サーバーにだけ）
 npm run backup   # 手動バックアップ
 npm run reset-db # DBを削除（次回起動時に初期メニューで作り直す）
 ```
 
-**CI（GitHub 上での自動テスト）**：GitHub に push すると、GitHub Actions が Node 22・24・26（26 は本番の Docker イメージと同じ版）でのテスト、Docker イメージのビルド、起動確認を自動で行います（[.github/workflows/ci.yml](.github/workflows/ci.yml)）。
+**CI（GitHub 上での自動テスト）**：GitHub に push すると、GitHub Actions が Node 22・24・26（26 は本番の Docker イメージと同じ版）でのテスト、Docker イメージのビルド、起動確認を自動で行います（[.github/workflows/ci.yml](.github/workflows/ci.yml)）。あわせて Semgrep・Trivy・OWASP ZAP・CodeQL のセキュリティ検査も走ります（[.github/workflows/security.yml](.github/workflows/security.yml)）。手元で Semgrep を CI と同じ条件で動かすには次のとおりです。
+
+```bash
+semgrep scan --metrics=off --exclude test --config .semgrep/ --config p/secrets --error --quiet
+```
+
+**毎日の改善**：ペルソナでのテスト → バックログ → 改善 → PR → CI 合格 → マージを毎日1回まわしています。進め方は [CLAUDE.md](CLAUDE.md) と `.claude/skills/` にあります。
 
 **メニューの変更**：[server/seed.js](server/seed.js) を編集して `npm run reset-db` を実行します。既存のDBは起動時に自動で新しい形式へ移行されます。注文履歴、変更した価格、品切れの状態は残ります。
 
@@ -246,25 +264,35 @@ server/
 public/
   index.html, app.js, styles.css   お客様画面
   i18n.js                          お客様画面の文言（日本語・英語）
+  search-text.js                   メニュー検索の文字の揃え方・英単語の語頭の判定
+  allergy-search.js                アレルギーの言葉（「卵なし」「egg free」）での検索
+  upsell.js                        「一緒にいかが？」のおすすめと理由
+  order-watch.js                   注文状況を離れたときの「できあがり」の帯
   kitchen.html, kitchen.js, kitchen.css   キッチン画面
+  kitchen-tally.js                 キッチンの「いま作るもの」（料理ごとの合計）
   manifest.webmanifest, icon.svg   PWA設定
   images/dishes/                   料理のイラスト（SVG）
   images/photos/                   料理の写真（置くとイラストより優先）
 test/
-  api.test.js         注文・季節・負荷
+  api.test.js         注文・季節・負荷・取り消し・品目ごとの「できた」
   production.test.js  セキュリティ・運用
-  insights.test.js    料理画像・英語表記・できあがり目安・スタッフ呼び出し
+  insights.test.js    料理画像・英語表記・できあがり目安・スタッフ呼び出し・検索・おすすめ・キッチンの合計
 scripts/
   backup.js             手動バックアップ（npm run backup）
   make-illustrations.js 料理のイラストを作る（npm run images:illustrations）
   generate-photos.js    画像生成AI（Gemini・OpenAI）で料理の写真を作る（npm run images:photos、APIキーが必要）
   import-photos.js      保存した画像を料理の写真として取り込む（npm run images:import）
   load-lunch.js         お昼の繁忙期の負荷試験（npm run load:lunch、テスト用サーバーにだけ実行）
+  persona-run.js        ペルソナ5人の台本（npm run persona:run、テスト用サーバーにだけ実行）
   scan-spec.rb          ZAP の API スキャン用に docs/openapi.yaml を加工する（CI で使用）
 docs/
   openapi.yaml          API の仕様
   security-testing.md   セキュリティ検査（SAST・DAST）の説明
   research.md           国内外のモバイルオーダーの調査と改善点
+  personas.md           テストに使うお客様のペルソナ（5人）
+  roadmap.md            製品ロードマップ（毎週土曜に見直す）
+  backlog.md            改善のバックログ（完了したものは backlog-done.md）
+  photo-prompts.md      料理写真を作るためのプロンプト
 .github/workflows/      CI（ci.yml）とセキュリティ検査（security.yml）
 .semgrep/, .zap/        Semgrep の自作ルールと ZAP の判定ルール
 CLAUDE.md               Claude Code 向けのプロジェクトのルールと作業手順
@@ -278,15 +306,18 @@ CLAUDE.md               Claude Code 向けのプロジェクトのルールと�
 | --- | --- | --- |
 | GET | `/healthz` | 死活監視 |
 | GET | `/api/menu` | メニュー・オプション・アレルギー・季節・受付状況 |
+| GET | `/api/menu/events` | 品切れ・受付状況・季節が変わったことのリアルタイム配信（SSE。受けたら `/api/menu` を読み直す） |
 | POST | `/api/orders` | 注文作成（金額はサーバーで計算。同じ `requestId` の再送は既存の注文を返す） |
 | GET | `/api/orders/:publicId` | 注文状況 |
 | GET | `/api/orders/:publicId/events` | 注文状況のリアルタイム配信（SSE） |
+| POST | `/api/orders/:publicId/cancel` | お客様による取り消し（`received` のうち、会計前の注文だけ。調理が始まっていたら 409） |
 | POST | `/api/calls` | スタッフ呼び出し `{ "tableNo": 5, "reason": "water" }` |
 | POST | `/api/kitchen/login` / `logout` | スタッフのログイン `{ "key": "..." }` / ログアウト |
 | GET | `/api/kitchen/me` | ログイン中かの確認 🔑 |
 | GET | `/api/kitchen/events` | 新しい注文・状態変更・会計・受付状況のリアルタイム配信（SSE） 🔑 |
 | GET | `/api/kitchen/orders?scope=active\|all` | 本日の注文 🔑 |
 | PATCH | `/api/kitchen/orders/:id` | 状態変更 `{ "status": "cooking" }` 🔑 |
+| PATCH | `/api/kitchen/orders/:id/lines/:lineId` | 品目ごとの「できた」 `{ "done": true }`（全部できると注文が `ready` になる） 🔑 |
 | GET | `/api/kitchen/calls` | 未対応のスタッフ呼び出し 🔑 |
 | POST | `/api/kitchen/calls/:id/handle` | 呼び出しを対応済みにする 🔑 |
 | GET | `/api/kitchen/bills` | 未会計の注文（テーブルごと） 🔑 |
