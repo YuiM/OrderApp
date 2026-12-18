@@ -334,3 +334,67 @@ test("注文の見守り（B-041）：帯の部品、app.js より先の読み�
     assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
   }
 });
+
+// ---------------- お客様：「一緒にいかが？」（B-004） ----------------
+test("一緒にいかが？（B-004）：テイクアウトと昼はお酒を勧めず、夜は料理に合うお酒を理由付きで勧める", async (t) => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/upsell.js", import.meta.url), "utf8"), ctx);
+  const { suggest, isAlcohol, isSoft } = ctx.upsell;
+  const s = await start(); t.after(s.close);
+  const menu = await (await fetch(s.base + "/api/menu")).json();
+  const items = menu.items;
+  const by = (name) => items.find((i) => i.name === name) || assert.fail(`${name} がメニューにない`);
+  const ids = (list) => list.map((x) => `${items.find((i) => i.id === x.id).name}:${x.reason}`);
+  const alcohol = (list) => list.filter((x) => isAlcohol(items.find((i) => i.id === x.id)));
+
+  // お酒とノンアルコールの見分け
+  assert.ok(isAlcohol(by("ペローニ（瓶ビール）")) && isAlcohol(by("ハウスワイン（白）")) && isAlcohol(by("アペロール・スプリッツ")));
+  assert.ok(isSoft(by("自家製レモネード")) && isSoft(by("サンペレグリノ")) && !isSoft(by("エスプレッソ")) && !isAlcohol(by("自家製レモネード")));
+
+  // テイクアウト：お酒は勧めない（12-18 美穂：ミネストローネのテイクアウトにホットワインとアペロール）
+  const take = suggest(items, [by("カプレーゼ")], { hour: 19, takeout: true });
+  assert.equal(alcohol(take).length, 0, `テイクアウトでお酒を勧めた：${ids(take)}`);
+  assert.ok(take.some((x) => x.reason === "takeout"), "お持ち帰りの飲み物を勧める");
+  // 昼の店内もお酒は勧めない
+  const lunch = suggest(items, [by("マルゲリータ")], { hour: 12, takeout: false });
+  assert.equal(alcohol(lunch).length, 0, `昼にお酒を勧めた：${ids(lunch)}`);
+  assert.deepEqual([...new Set(lunch.map((x) => x.reason))], ["lunch", "dessert"]);
+
+  // 夜の店内：料理に合うお酒を理由付きで、飲まない人にノンアルコールも1つ
+  const spicy = suggest(items, [by("アラビアータ")], { hour: 19 });
+  assert.equal(items.find((i) => i.id === spicy[0].id).name, "ペローニ（瓶ビール）");
+  assert.equal(spicy[0].reason, "spicy");
+  assert.ok(spicy.some((x) => x.reason === "soft"), "ノンアルコールも勧める");
+  const fish = suggest(items, [by("鮮魚のアクアパッツァ")], { hour: 20 });
+  assert.equal(items.find((i) => i.id === fish[0].id).name, "ハウスワイン（白）");
+  assert.equal(fish[0].reason, "seafood");
+  const steak = suggest(items, [by("タリアータ（牛ステーキ）")], { hour: 20 });
+  assert.equal(steak[0].reason, "meat");
+  assert.match(items.find((i) => i.id === steak[0].id).en.name, /red wine|mulled|novello/i);
+
+  // 飲み物があれば飲み物は勧めない。ドルチェがあればエスプレッソ、料理がなければ前菜
+  const withDrink = suggest(items, [by("マルゲリータ"), by("自家製レモネード")], { hour: 20 });
+  assert.ok(withDrink.every((x) => x.reason === "dessert"), `飲み物を重ねて勧めた：${ids(withDrink)}`);
+  const sweet = suggest(items, [by("ティラミス"), by("ハウスワイン（赤）")], { hour: 20 });
+  assert.equal(ids(sweet)[0], "エスプレッソ:coffee");
+  assert.ok(sweet.slice(1).every((x) => x.reason === "snack"), "お酒だけなら「お酒のおともに」前菜");
+
+  // カートにあるもの・勧めてはいけないもの（売り切れ・アレルギー）は出さない。最大4件
+  const ok = (i) => i.name !== "ティラミス";
+  const night = suggest(items, [by("マルゲリータ")], { hour: 20, ok });
+  assert.ok(night.length <= 4 && night.every((x) => items.find((i) => i.id === x.id).name !== "ティラミス"));
+  assert.ok(!night.some((x) => items.find((i) => i.id === x.id).name === "マルゲリータ"));
+  assert.deepEqual([...suggest(items, [], { hour: 20 }).map((x) => x.reason)], ["popular", "soft", "starter", "starter"]);
+});
+
+test("一緒にいかが？（B-004）：app.js より先に読み込み、理由の文言は日本語と英語の両方", async (t) => {
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("upsell.js") > 0 && html.indexOf("upsell.js") < html.indexOf("\"app.js\""), "app.js より先に読み込む");
+  const s = await start(); t.after(s.close);
+  assert.equal((await fetch(s.base + "/upsell.js")).status, 200);
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["spicy", "seafood", "meat", "pizza", "season", "popular", "soft", "lunch", "takeout", "dessert", "coffee", "snack", "starter"]) {
+    assert.equal(src.split(`"upsell.why.${k}"`).length - 1, 2, `upsell.why.${k} が日本語と英語の両方にある`);
+  }
+});

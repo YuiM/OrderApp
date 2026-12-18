@@ -247,10 +247,11 @@
 
   // ---------- 検索 ----------
   // 全角/半角・大文字/小文字・カタカナ/ひらがな・アクセント記号・区切り記号の違いを無視する
-  const normalize = (str) => String(str ?? "").normalize("NFKC").toLowerCase()
+  const SEP = /[\s・･\-‐－()（）「」]+/g;
+  const fold = (str) => String(str ?? "").normalize("NFKC").toLowerCase()
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
-    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
-    .replace(/[\s・･\-‐－()（）「」]/g, "");
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  const normalize = (str) => fold(str).replace(SEP, "");
   // よくある言い換え（検索語 → 一緒に探す語）
   const SEAFOOD = ["シーフード", "魚介", "海鮮", "えび", "海老", "牡蠣", "鮮魚", "seafood", "shrimp", "prawn", "oyster", "fish", "pescatore"];
   const CHEESE = ["チーズ", "モッツァレラ", "フォルマッジ", "パルミジャーノ", "ペコリーノ", "マスカルポーネ", "リコッタ", "ブッラータ",
@@ -287,8 +288,9 @@
   };
   // 「お酒」「ノンアルコール」のように、言葉ではなく飲み物の種類で探すもの。
   // 「alcohol」がレモネードの「Non-alcoholic」に当たるのを防ぐため、文字の一致ではなく判定で選ぶ
-  const isAlcohol = (i) => i.cat === "drink" && /wine|beer|spritz|aperol|peroni|prosecco/i.test(i.en?.name || "");
-  const isSoftDrink = (i) => i.cat === "drink" && !isAlcohol(i) && !/espresso|latte|coffee/i.test(i.en?.name || "");
+  // 判定は「一緒にいかが？」と同じ（upsell.js）。季節のカクテル（ロッシーニ・ベリーニ）も説明の「prosecco」でお酒に入る
+  const isAlcohol = (i) => window.upsell.isAlcohol(i);
+  const isSoftDrink = (i) => window.upsell.isSoft(i);
   const isStarter = (i) => i.cat === "antipasto";
   const isRecommended = (i) => !!i.recommended;
   const INTENT_LIST = {
@@ -308,9 +310,16 @@
     const s = D.shop.season || {};
     return ["季節限定", "期間限定", "限定", "seasonal", "limited", s.name, s.en?.name];
   };
-  const searchText = (i) => normalize([i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags,
-    ...i.tags.map((x) => D.i18n?.en.tags[x]), D.categories.find((c) => c.id === i.cat)?.name,
-    D.categories.find((c) => c.id === i.cat)?.en, ...(isSeasonal(i) ? seasonWords() : [])].join(" "));
+  // 区切り（空白・記号）を除いた文字列と、語の始まりの位置（「House Lemonade」の「lemonade」も語の先頭として当てる）
+  const searchText = (i) => {
+    const words = fold([i.name, i.desc, i.en?.name, i.en?.desc, ...i.tags,
+      ...i.tags.map((x) => D.i18n?.en.tags[x]), D.categories.find((c) => c.id === i.cat)?.name,
+      D.categories.find((c) => c.id === i.cat)?.en, ...(isSeasonal(i) ? seasonWords() : [])].join(" ")).split(SEP).filter(Boolean);
+    const starts = new Set();
+    let flat = "";
+    for (const w of words) { starts.add(flat.length); flat += w; }
+    return Object.assign(new String(flat), { starts });
+  };
   function matchesQuery(item, query) {
     const text = searchText(item);
     const whole = normalize(query);
@@ -326,10 +335,11 @@
     });
   }
   // 英字の語は単語の先頭から当てる（「tea」が「steamed」に当たらないように。B-039）。日本語は今までどおり部分一致
+  // 区切りを除いた文字列の中でも、元の語の始まり（text.starts）なら当てる（B-042：「lemonade」「water」が0件だった）
   function hasWord(text, word) {
     if (!/^[a-z0-9]/.test(word)) return text.includes(word);
     for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-      if (at === 0 || !/[a-z0-9]/.test(text[at - 1])) return true;
+      if (at === 0 || !/[a-z0-9]/.test(text[at - 1]) || text.starts?.has(at)) return true;
     }
     return false;
   }
@@ -665,34 +675,28 @@
     toast(t("cart.added", { name: nm(item) }));
   }
 
-  // ---------- 「一緒にいかが？」のおすすめ ----------
-  /** カートの内容から、足りていない種類の料理を提案する（飲み物がなければ飲み物、メインがあればデザート、デザートがあればコーヒー） */
+  // ---------- 「一緒にいかが？」のおすすめ（B-004） ----------
+  /** カートの中身・時間帯・店内かテイクアウトかで、勧める料理と理由を決める（判定は upsell.js） */
   function suggestions() {
-    const inCart = new Set(state.cart.map((c) => c.id));
-    const cats = new Set(state.cart.map((c) => itemById[c.id]?.cat));
-    const ok = (i) => !i.soldOut && !inCart.has(i.id) && visible(i);
-    const pick = (pred, n) => D.items.filter((i) => ok(i) && pred(i))
-      .sort((a, b) => (b.recommended - a.recommended) || (isSeasonal(b) - isSeasonal(a)) || (b.tags.includes("人気") - a.tags.includes("人気")))
-      .slice(0, n);
-    const out = [];
-    const hasFood = ["antipasto", "pizza", "pasta", "secondo"].some((c) => cats.has(c));
-    if (!cats.has("drink")) out.push(...pick((i) => i.cat === "drink" && !["w7", "w8"].includes(i.id), 2));
-    if (hasFood && !cats.has("dolce")) out.push(...pick((i) => i.cat === "dolce", 2));
-    if (cats.has("dolce") && !inCart.has("w7")) out.push(...pick((i) => i.id === "w7", 1));
-    if (!hasFood) out.push(...pick((i) => i.cat === "antipasto", 2));
-    return out.slice(0, 4);
+    const cartItems = state.cart.map((c) => itemById[c.id]).filter(Boolean);
+    return window.upsell.suggest(D.items, cartItems, {
+      hour: new Date().getHours(),
+      takeout: state.mode !== "eatin",
+      ok: (i) => !i.soldOut && visible(i),
+    }).map((s) => ({ item: itemById[s.id], reason: s.reason })).filter((s) => s.item);
   }
   function renderUpsell() {
     const list = state.cart.length ? suggestions() : [];
     $("#upsell").hidden = list.length === 0;
-    $("#upsellList").innerHTML = list.map((i) => `
+    $("#upsellList").innerHTML = list.map(({ item: i, reason }) => `
       <div class="upsell-card">
         <button class="upsell-open" data-item="${i.id}">
           <div class="thumb" style="background:${i.color}">${dishImg(i)}</div>
+          <div class="upsell-why">${esc(t(`upsell.why.${reason}`))}</div>
           <div class="upsell-name">${esc(nm(i))}</div>
         </button>
         <div class="upsell-foot"><span class="price">${yen(i.price)}</span>
-          <button class="upsell-add" data-quick="${i.id}" aria-label="${esc(nm(i))} ${esc(t("upsell.add"))}">＋</button></div>
+          <button class="upsell-add" data-quick="${i.id}" aria-label="${esc(nm(i))} ${esc(t("upsell.add"))}, ${esc(t(`upsell.why.${reason}`))}">＋</button></div>
       </div>`).join("");
   }
   /** オプションが既定値で足りる商品はそのまま追加し、選択が必要な商品は詳細を開く */
