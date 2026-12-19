@@ -107,6 +107,27 @@ test("テイクアウト注文ができる", async () => {
   assert.equal(body.pickupTime, "18:30");
 });
 
+test("店内飲食の人数（大人・お子さま）を注文に付けられ、キッチンにも届く（B-045）", async () => {
+  const created = await req("/api/orders", { method: "POST", body: validOrder({ party: { adults: 3, children: 2 } }) });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.party, { adults: 3, children: 2 });
+  const k = (await req("/api/kitchen/orders", { key: KEY })).body.find((o) => o.publicId === created.body.publicId);
+  assert.deepEqual(k.party, { adults: 3, children: 2 });
+  // 選ばなかったとき・お子さまを省いたとき
+  assert.equal((await req("/api/orders", { method: "POST", body: validOrder() })).body.party, null);
+  assert.deepEqual((await req("/api/orders", { method: "POST", body: validOrder({ party: { adults: 1 } }) })).body.party, { adults: 1, children: 0 });
+  // テイクアウトには付けない（送られてきても無視）
+  const take = await req("/api/orders", { method: "POST", body: validOrder({ mode: "takeout", tableNo: undefined, party: { adults: 2, children: 1 } }) });
+  assert.equal(take.status, 201);
+  assert.equal(take.body.party, null);
+  // 範囲外・整数でない・形が違うものは code 付きで断る
+  for (const party of [{ adults: 0 }, { adults: 21 }, { adults: 2, children: -1 }, { adults: 2, children: 21 }, { adults: "2" }, { adults: 1.5 }, [2, 1], "2", {}]) {
+    const r = await req("/api/orders", { method: "POST", body: validOrder({ party }) });
+    assert.equal(r.status, 400, JSON.stringify(party));
+    assert.equal(r.body.code, "party_invalid", JSON.stringify(party));
+  }
+});
+
 test("キッチンAPIはキーが必要", async () => {
   assert.equal((await req("/api/kitchen/orders")).status, 401);
   assert.equal((await req("/api/kitchen/orders", { key: "wrong" })).status, 401);
@@ -350,6 +371,8 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     old.exec("ALTER TABLE orders DROP COLUMN settled_at");
     old.exec("ALTER TABLE orders DROP COLUMN estimated_minutes");
     old.exec("ALTER TABLE order_lines DROP COLUMN done_at");
+    old.exec("ALTER TABLE orders DROP COLUMN party_adults");
+    old.exec("ALTER TABLE orders DROP COLUMN party_children");
     old.exec("UPDATE items SET price = 1500 WHERE id = 'p1'");
     old.exec(`UPDATE items SET tags = '["季節限定"]' WHERE id = 'd4'`);
     old.exec(`INSERT INTO orders (public_id, order_no, business_date, mode, table_no, payment, status, total, tax, created_at, updated_at)
@@ -363,11 +386,13 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM items WHERE seasons != '[]'").get().n, 23);
     assert.equal(db2.prepare("SELECT price FROM items WHERE id = 'p1'").get().price, 1500, "変更済みの価格は上書きしない");
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM orders").get().n, 1, "注文データは残る");
-    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 6);
+    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 7);
     assert.ok(db2.prepare("PRAGMA table_info(order_lines)").all().some((c) => c.name === "done_at"), "v6: 品目ごとのできあがりの列");
     assert.equal(db2.prepare("SELECT tags FROM items WHERE id = 'd4'").get().tags, "[]", "通年のカンノーロから「季節限定」の札を外す");
     const orderCols = db2.prepare("PRAGMA table_info(orders)").all().map((c) => c.name);
     assert.ok(orderCols.includes("request_id") && orderCols.includes("settled_at") && orderCols.includes("estimated_minutes"));
+    assert.ok(orderCols.includes("party_adults") && orderCols.includes("party_children"), "v7: 人数の列");
+    assert.equal(db2.prepare("SELECT party_adults FROM orders").get().party_adults, null, "既存の注文の人数は空のまま");
     assert.equal(db2.prepare("SELECT allergens FROM items WHERE id = 's1'").get().allergens, '["卵","乳","小麦"]', "既存商品にもアレルギー情報が入る");
     const topping = JSON.parse(db2.prepare("SELECT choices FROM option_groups WHERE key = 'pizzaTopping'").get().choices);
     assert.deepEqual(topping.find((c) => c.name === "半熟卵").allergens, ["卵"]);

@@ -264,6 +264,14 @@
     }
   }
 
+  // 人数（B-045）。お子さまがいれば目立たせる（取り皿・いす・お酒の確認のため）
+  function partyLabel(p) {
+    if (!p) return "";
+    const a = Number(p.adults) || 0;
+    const c = Number(p.children) || 0;
+    return ` <span class="t-party${c ? " kids" : ""}">👥 大人${a}${c ? `・<b>子ども${c}</b>` : ""}</span>`;
+  }
+
   function ticket(o) {
     const mins = Math.floor((Date.now() - new Date(o.createdAt)) / 60000);
     const target = o.estimatedMinutes ?? 15; // 注文時にお客様へ伝えた目安を過ぎたら強調
@@ -276,7 +284,7 @@
     const focusCls = state.focus == null ? "" : hasFocus ? "match" : "dim";
     return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""} ${focusCls}" aria-label="注文 ${pad(o.orderNo)}">
       <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}${progress(o)}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
-      ${o.customerName ? `<div class="t-meta">${esc(o.customerName)} 様</div>` : ""}
+      ${o.customerName || o.party ? `<div class="t-meta">${o.customerName ? `${esc(o.customerName)} 様` : ""}${partyLabel(o.party)}</div>` : ""}
       <ul class="t-lines">${o.lines.map((l) => lineRow(o, l)).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">

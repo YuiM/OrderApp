@@ -425,3 +425,73 @@ test("メニュー検索（B-042）：2語目以降の英単語も語の先頭�
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.ok(html.indexOf("search-text.js") > 0 && html.indexOf("search-text.js") < html.indexOf("\"app.js\""), "app.js より先に読み込む");
 });
+
+// ---------------- お客様：人数（B-045） ----------------
+test("人数（B-045）：同じテーブルで3時間だけ使い、範囲の外には出さず、お子さま連れにはお酒を勧めない", async (t) => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/party.js", import.meta.url), "utf8"), ctx);
+  vm.runInNewContext(fs.readFileSync(new URL("../public/upsell.js", import.meta.url), "utf8"), ctx);
+  const { current, normalize, step, forOrder, hasKids, KEEP_MS } = ctx.party;
+  const now = Date.parse("2026-12-20T19:00:00+09:00");
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+
+  // 同じテーブル・3時間以内だけ。別のテーブル・古いもの・未来の時刻は聞き直す
+  assert.deepEqual(plain(current({ table: "5", adults: 2, children: 1, at: now - 60_000 }, "5", now)), { adults: 2, children: 1 });
+  assert.equal(current({ table: "5", adults: 2, children: 1, at: now }, "6", now), null);
+  assert.equal(current({ table: "5", adults: 2, children: 1, at: now - KEEP_MS }, "5", now), null);
+  assert.equal(current({ table: "5", adults: 2, at: now + 60_000 }, "5", now), null);
+  assert.equal(current(null, "5", now), null);
+  assert.equal(current({ table: "5", adults: 2, at: now }, "", now), null, "QR でなければ使わない");
+  assert.deepEqual(plain(current({ table: 5, skipped: true, at: now }, "5", now)), { skipped: true }, "「あとで」も聞き直さない");
+  assert.equal(current({ table: "5", adults: 0, at: now }, "5", now), null, "壊れた値は捨てる");
+
+  // 範囲：大人 1〜20、お子さま 0〜20、整数だけ
+  assert.equal(normalize({ adults: 0, children: 0 }), null);
+  assert.equal(normalize({ adults: 2.5 }), null);
+  assert.equal(normalize({ adults: "2" }), null);
+  assert.equal(normalize({ adults: 2, children: 21 }), null);
+  assert.deepEqual(plain(normalize({ adults: 2 })), { adults: 2, children: 0 });
+  assert.deepEqual(plain(step({ adults: 1, children: 0 }, "adults", -1)), { adults: 1, children: 0 }, "大人は1人より減らない");
+  assert.deepEqual(plain(step({ adults: 1, children: 0 }, "children", -1)), { adults: 1, children: 0 }, "お子さまは0人より減らない");
+  assert.deepEqual(plain(step({ adults: 20, children: 0 }, "adults", 1)), { adults: 20, children: 0 });
+  assert.deepEqual(plain(step(null, "children", 1)), { adults: 2, children: 1 }, "最初は大人2名から");
+  assert.deepEqual(plain(step({ adults: 2, children: 0 }, "x", 1)), { adults: 2, children: 0 });
+
+  // 注文に付けるのは店内飲食で選んだときだけ
+  assert.deepEqual(plain(forOrder({ adults: 3, children: 1 }, true)), { adults: 3, children: 1 });
+  assert.equal(forOrder({ adults: 3, children: 1 }, false), undefined);
+  assert.equal(forOrder(null, true), undefined);
+  assert.ok(hasKids({ adults: 2, children: 1 }) && !hasKids({ adults: 2, children: 0 }) && !hasKids({ skipped: true }));
+
+  // お子さま連れは夜の店内でもお酒を勧めない（理由は「お子さまにも」）
+  const s = await start(); t.after(s.close);
+  const items = (await (await fetch(s.base + "/api/menu")).json()).items;
+  const by = (name) => items.find((i) => i.name === name) || assert.fail(`${name} がメニューにない`);
+  for (const dish of ["アラビアータ", "鮮魚のアクアパッツァ", "マルゲリータ"]) {
+    const list = ctx.upsell.suggest(items, [by(dish)], { hour: 20, kids: true });
+    assert.equal(list.filter((x) => ctx.upsell.isAlcohol(items.find((i) => i.id === x.id))).length, 0, `${dish}：お子さま連れにお酒を勧めた`);
+    assert.ok(list.some((x) => x.reason === "kids"), `${dish}：「お子さまにも」の飲み物がない`);
+  }
+  const grownups = ctx.upsell.suggest(items, [by("アラビアータ")], { hour: 20, kids: false });
+  assert.equal(grownups[0].reason, "spicy", "大人だけなら今までどおり");
+});
+
+test("人数（B-045）：app.js より先に読み込み、文言は日本語と英語の両方。お子さまの呼び出しは英語付きで目印がある", async (t) => {
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("party.js") > 0 && html.indexOf("party.js") < html.indexOf("\"app.js\""));
+  const s = await start(); t.after(s.close);
+  assert.equal((await fetch(s.base + "/party.js")).status, 200);
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["party.title", "party.lead", "party.adults", "party.children", "party.unit", "party.ok", "party.later", "party.dec", "party.inc",
+    "party.now", "party.summary", "party.summaryKids", "party.change", "party.choose", "party.saved", "party.savedWho", "party.savedKids",
+    "err.party_invalid", "upsell.why.kids"]) {
+    assert.equal(src.split(`"${k}"`).length - 1, 2, `${k} が日本語と英語の両方にある`);
+  }
+  const menu = await (await fetch(s.base + "/api/menu")).json();
+  const kids = menu.callReasons.find((r) => r.id === "kids");
+  assert.ok(kids && kids.en && kids.kidsOnly === true);
+  assert.equal(menu.callReasons.filter((r) => r.kidsOnly).length, 1, "お子さま連れだけの用件は1つ");
+  const res = await fetch(s.base + "/api/calls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tableNo: 7, reason: "kids" }) });
+  assert.equal(res.status, 201);
+});

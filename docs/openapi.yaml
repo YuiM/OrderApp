@@ -42,6 +42,13 @@ components:
         mode: { type: string, enum: [eatin, takeout], example: eatin }
         tableNo: { type: integer, minimum: 1, example: 3 }
         pickupTime: { type: string, example: "できあがり次第" }
+        party:
+          description: 店内飲食の人数（任意。テイクアウトでは無視）。範囲外・整数でなければ 400（code party_invalid）
+          type: object
+          required: [adults]
+          properties:
+            adults: { type: integer, minimum: 1, maximum: 20, example: 2 }
+            children: { type: integer, minimum: 0, maximum: 20, default: 0, example: 1 }
         customerName: { type: string, maxLength: 20, example: "山田" }
         note: { type: string, maxLength: 200, example: "取り皿を2枚" }
         requestId:
@@ -57,6 +64,13 @@ components:
         status: { type: string, enum: [received, cooking, ready, served, cancelled] }
         total: { type: integer }
         estimatedMinutes: { type: integer }
+        party:
+          description: 店内飲食の人数（選ばなかったときは null）
+          nullable: true
+          type: object
+          properties:
+            adults: { type: integer }
+            children: { type: integer }
   parameters:
     PublicId:
       name: publicId
@@ -138,7 +152,7 @@ paths:
               required: [tableNo, reason]
               properties:
                 tableNo: { type: integer, example: 3 }
-                reason: { type: string, enum: [water, cutlery, order, bill, other], example: water }
+                reason: { type: string, enum: [water, cutlery, kids, order, bill, other], example: water }
       responses:
         "201": { description: "呼び出し" }
         "200": { description: "同じ用件の呼び出しが未対応のまま" }
