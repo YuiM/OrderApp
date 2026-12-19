@@ -1171,7 +1171,7 @@
     if (c) $("#callPending").textContent = t("call.pendingNote", { when: callWhen(c) });
     // お子さま連れのテーブルだけ「お子さま用の食器・いす」を先頭に出す（B-045）
     const kids = hasKids();
-    const reasons = D.callReasons.filter((r) => !r.kidsOnly || kids).sort((a, b) => !!b.kidsOnly - !!a.kidsOnly);
+    const reasons = window.party.callReasons(D.callReasons, kids);
     $("#callReasons").innerHTML = reasons.map((r) =>
       `<button class="call-reason" data-reason="${r.id}"><span aria-hidden="true">${esc(r.emoji)}</span>${esc(EN() ? r.en : r.name)}</button>`).join("");
     state.callOpen = true;

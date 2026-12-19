@@ -266,9 +266,10 @@
 
   // 人数（B-045）。お子さまがいれば目立たせる（取り皿・いす・お酒の確認のため）
   function partyLabel(p) {
-    if (!p) return "";
-    const a = Number(p.adults) || 0;
-    const c = Number(p.children) || 0;
+    const n = window.party.kitchenCounts(p);
+    if (!n) return "";
+    const a = Number(n.adults);
+    const c = Number(n.children);
     return ` <span class="t-party${c ? " kids" : ""}">👥 大人${a}${c ? `・<b>子ども${c}</b>` : ""}</span>`;
   }
 

@@ -445,6 +445,18 @@ test("人数（B-045）：同じテーブルで3時間だけ使い、範囲の�
   assert.equal(current({ table: "5", adults: 2, at: now }, "", now), null, "QR でなければ使わない");
   assert.deepEqual(plain(current({ table: 5, skipped: true, at: now }, "5", now)), { skipped: true }, "「あとで」も聞き直さない");
   assert.equal(current({ table: "5", adults: 0, at: now }, "5", now), null, "壊れた値は捨てる");
+  assert.equal(current({ table: "5", skipped: true, at: now - KEEP_MS }, "5", now), null, "「あとで」も3時間たてば聞き直す");
+  assert.deepEqual(plain(current({ table: "5", skipped: true, at: now - KEEP_MS + 1 }, "5", now)), { skipped: true });
+
+  // 呼び出しの用件：お子さま連れだけの用件は、お子さま連れのときだけ先頭に（確認役の指摘 2026-12-20）
+  const reasons = [{ id: "water" }, { id: "cutlery" }, { id: "kids", kidsOnly: true }, { id: "bill" }];
+  assert.deepEqual(plain(ctx.party.callReasons(reasons, true)).map((r) => r.id), ["kids", "water", "cutlery", "bill"]);
+  assert.deepEqual(plain(ctx.party.callReasons(reasons, false)).map((r) => r.id), ["water", "cutlery", "bill"]);
+  assert.deepEqual(plain(ctx.party.callReasons(null, true)), []);
+  // キッチンの人数：壊れた値は出さない
+  assert.deepEqual(plain(ctx.party.kitchenCounts({ adults: 2, children: 1 })), { adults: 2, children: 1 });
+  assert.equal(ctx.party.kitchenCounts(null), null);
+  assert.equal(ctx.party.kitchenCounts({ adults: "<b>" }), null);
 
   // 範囲：大人 1〜20、お子さま 0〜20、整数だけ
   assert.equal(normalize({ adults: 0, children: 0 }), null);
@@ -480,6 +492,11 @@ test("人数（B-045）：同じテーブルで3時間だけ使い、範囲の�
 test("人数（B-045）：app.js より先に読み込み、文言は日本語と英語の両方。お子さまの呼び出しは英語付きで目印がある", async (t) => {
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.ok(html.indexOf("party.js") > 0 && html.indexOf("party.js") < html.indexOf("\"app.js\""));
+  const khtml = fs.readFileSync(new URL("../public/kitchen.html", import.meta.url), "utf8");
+  assert.ok(khtml.indexOf("party.js") > 0 && khtml.indexOf("party.js") < khtml.indexOf("\"kitchen.js\""), "キッチンも kitchen.js より先に読み込む");
+  // 画面側が party.js の関数を使っていること（条件を画面側で書き直していない）
+  assert.match(fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8"), /window\.party\.callReasons\(D\.callReasons, kids\)/);
+  assert.match(fs.readFileSync(new URL("../public/kitchen.js", import.meta.url), "utf8"), /window\.party\.kitchenCounts\(p\)/);
   const s = await start(); t.after(s.close);
   assert.equal((await fetch(s.base + "/party.js")).status, 200);
   const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");

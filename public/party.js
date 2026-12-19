@@ -52,7 +52,19 @@
 
   const hasKids = (p) => !!normalize(p) && normalize(p).children > 0;
 
-  const api = { current, normalize, step, forOrder, hasKids, KEEP_MS, MAX, DEFAULT };
+  /** 「スタッフを呼ぶ」の用件。お子さま連れだけの用件（kidsOnly）は、お子さま連れのときだけ先頭に出す */
+  function callReasons(reasons, kids) {
+    const list = (reasons || []).filter((r) => !r.kidsOnly || kids);
+    return [...list.filter((r) => r.kidsOnly), ...list.filter((r) => !r.kidsOnly)];
+  }
+
+  /** キッチンの注文カードの人数。{ adults, children } の数（壊れた値なら null） */
+  function kitchenCounts(p) {
+    const n = normalize(p);
+    return n ? { adults: n.adults, children: n.children } : null;
+  }
+
+  const api = { current, normalize, step, forOrder, hasKids, callReasons, kitchenCounts, KEEP_MS, MAX, DEFAULT };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.party = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
