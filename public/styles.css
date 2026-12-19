@@ -98,6 +98,16 @@ button { cursor: pointer; border: none; background: none; padding: 0; }
   border: 1px solid var(--line); font-weight: 700; font-size: 15px; text-align: center;
 }
 .table-fixed { display: block; padding: 11px 0 2px; font-size: 17px; }
+/* 人数（B-045） */
+.party-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 4px; font-weight: 600; }
+.party-change { padding: 6px 10px; min-height: 36px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 700; }
+.party-card { margin-top: 10px; }
+.party-card .section-title { margin: 0 0 4px; }
+.party-lead { margin: 0 0 10px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.party-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.party-who { flex: 1; font-weight: 700; font-size: 16px; }
+.party-n { min-width: 3.2em; text-align: center; font-size: 18px; }
+.party-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 
 /* Search */
 .search-wrap {

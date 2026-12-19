@@ -27,6 +27,8 @@ export const SEASONS = [
 export const CALL_REASONS = [
   { id: "water", name: "お水", en: "Water", emoji: "💧" },
   { id: "cutlery", name: "取り皿・カトラリー", en: "Plates & cutlery", emoji: "🍴" },
+  // お子さま連れ（人数でお子さまを選んだテーブル）にだけ、先頭に出す（B-045）
+  { id: "kids", name: "お子さま用の食器・いす", en: "Kids' plates & high chair", emoji: "🧒", kidsOnly: true },
   { id: "order", name: "注文の相談", en: "Help with ordering", emoji: "💬" },
   { id: "bill", name: "お会計", en: "The bill", emoji: "🧾" },
   { id: "other", name: "その他", en: "Something else", emoji: "🙋" },

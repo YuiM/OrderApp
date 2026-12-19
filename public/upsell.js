@@ -1,5 +1,6 @@
 // 「一緒にいかが？」のおすすめ（B-004）：カートの中身・時間帯・店内かテイクアウトかで、勧める料理と「なぜ勧めるか」を決める。
 // ・テイクアウトと昼（17時まで）はお酒を勧めない（子ども連れ・お昼休みの人にワインを出さない）
+// ・人数でお子さまを選んだテーブル（B-045）は、夜でもお酒を勧めない（「お子さまにも」のノンアルコール）
 // ・夜の店内は、料理に合うお酒を理由付きで（辛い料理 → ビール、魚介 → 白ワイン、お肉 → 赤ワイン、ピッツァ → ビール）
 // ・料理があってドルチェがなければドルチェ、ドルチェがあればエスプレッソ、料理がなければ前菜
 // ここは「何を・なぜ」を決めるだけの純粋な関数。画面の組み立ては app.js（esc() を通す）。node のテストからも読み込める。
@@ -29,7 +30,7 @@
   /**
    * 勧める料理と理由（最大4件）。
    * items: メニュー（今出ている料理）。cartItems: カートの料理（重複可）。
-   * opts.hour: 今の時（0〜23）。opts.takeout: テイクアウトなら true。opts.ok(item): 勧めてよいか（売り切れ・アレルギーの除外は呼び出し側で）
+   * opts.hour: 今の時（0〜23）。opts.takeout: テイクアウトなら true。opts.kids: お子さま連れなら true。opts.ok(item): 勧めてよいか（売り切れ・アレルギーの除外は呼び出し側で）
    * 戻り値：[{ id, reason }]。reason は i18n のキーの後ろ（`upsell.why.<reason>`）
    */
   function suggest(items, cartItems, opts) {
@@ -37,7 +38,7 @@
     const cart = (cartItems || []).filter(Boolean);
     const inCart = new Set(cart.map((i) => i.id));
     const has = (pred) => cart.some(pred);
-    const night = !o.takeout && Number(o.hour) >= DINNER_FROM;
+    const night = !o.takeout && !o.kids && Number(o.hour) >= DINNER_FROM;
     const usable = (items || []).filter((i) => !inCart.has(i.id) && (!o.ok || o.ok(i)));
     const out = [];
     const taken = new Set();
@@ -61,7 +62,7 @@
         if (out.length === 0) push(isAlcohol, 1, (i) => ((i.seasons || []).length ? "season" : "popular"));
         push(isSoft, 1, "soft");
       } else {
-        push(isSoft, 2, o.takeout ? "takeout" : "lunch");
+        push(isSoft, 2, o.takeout ? "takeout" : o.kids ? "kids" : "lunch");
       }
     }
     if (hasFood && !has((i) => i.cat === "dolce")) push((i) => i.cat === "dolce", 2, "dessert");

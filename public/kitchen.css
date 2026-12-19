@@ -102,6 +102,8 @@ button { cursor: pointer; border: 0; background: none; }
 .t-where.takeout { background: #3b2f4a; }
 .elapsed { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .t-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.t-party { white-space: nowrap; }
+.t-party.kids b { color: var(--text); background: color-mix(in srgb, #f5b041 30%, transparent); padding: 0 4px; border-radius: 4px; }
 .t-lines { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
 .t-lines li { display: flex; gap: 8px; font-size: 16px; }
 .t-lines .q { font-weight: 800; min-width: 30px; color: var(--yellow); }

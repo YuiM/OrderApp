@@ -201,11 +201,13 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
 
   let tableNo = null;
   let pickupTime = null;
+  let party = null;
   if (mode === "eatin") {
     tableNo = Number(input.tableNo);
     if (!Number.isInteger(tableNo) || tableNo < 1 || tableNo > SHOP.tables) {
       throw new HttpError(400, "テーブル番号を選択してください", "table_required");
     }
+    party = parseParty(input.party);
   } else {
     pickupTime = cleanText(input.pickupTime, 20) || "できあがり次第";
     if (pickupTime !== "できあがり次第") {
@@ -283,6 +285,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
     mode,
     tableNo,
     pickupTime,
+    party,
     customerName: cleanText(input.customerName, 20),
     note: cleanText(input.note, 200),
     payment: PAYMENT,
@@ -290,6 +293,21 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
     total,
     tax: taxOf(total),
   };
+}
+
+export const PARTY_MAX = 20;
+/**
+ * 店内飲食の人数（B-045）。選ばなかったとき（undefined・null）は null。
+ * 大人 1〜20・お子さま 0〜20 の整数だけを受け付ける
+ */
+function parseParty(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (!isPlainObject(raw)) throw new HttpError(400, "人数が不正です", "party_invalid");
+  const adults = raw.adults;
+  const children = raw.children ?? 0;
+  const ok = (n, min) => Number.isInteger(n) && n >= min && n <= PARTY_MAX;
+  if (!ok(adults, 1) || !ok(children, 0)) throw new HttpError(400, "人数が不正です", "party_invalid");
+  return { adults, children };
 }
 
 /**
@@ -313,9 +331,10 @@ export function createOrder(db, input, now = new Date(), opts = {}) {
       "SELECT COALESCE(MAX(order_no), 0) + 1 AS next FROM orders WHERE business_date = ?",
     ).get(date);
     const res = db.prepare(`INSERT INTO orders
-      (public_id, request_id, order_no, business_date, mode, table_no, pickup_time, customer_name, note, payment, status, total, tax, estimated_minutes, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)`).run(
-      publicId, requestId, next, date, o.mode, o.tableNo, o.pickupTime, o.customerName, o.note, o.payment, o.total, o.tax, o.estimatedMinutes, ts, ts,
+      (public_id, request_id, order_no, business_date, mode, table_no, pickup_time, party_adults, party_children, customer_name, note, payment, status, total, tax, estimated_minutes, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)`).run(
+      publicId, requestId, next, date, o.mode, o.tableNo, o.pickupTime, o.party?.adults ?? null, o.party?.children ?? null,
+      o.customerName, o.note, o.payment, o.total, o.tax, o.estimatedMinutes, ts, ts,
     );
     const orderId = Number(res.lastInsertRowid);
     const lineStmt = db.prepare(`INSERT INTO order_lines
@@ -349,6 +368,7 @@ function hydrate(db, row) {
     mode: row.mode,
     tableNo: row.table_no,
     pickupTime: row.pickup_time,
+    party: row.party_adults == null ? null : { adults: row.party_adults, children: row.party_children ?? 0 },
     customerName: row.customer_name,
     note: row.note,
     payment: row.payment,

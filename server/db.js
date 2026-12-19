@@ -63,6 +63,8 @@ CREATE TABLE IF NOT EXISTS orders (
   request_id    TEXT,                       -- 再送時の二重注文防止用（クライアントが生成）
   settled_at    TEXT,                       -- レジでの会計が済んだ日時
   estimated_minutes INTEGER,                -- 注文時に計算した、できあがりまでの目安（分）
+  party_adults  INTEGER,                    -- 店内飲食の人数（大人）。選ばなかったときは NULL（B-045）
+  party_children INTEGER,                   -- 店内飲食の人数（お子さま）
   order_no      INTEGER NOT NULL,           -- 当日の通し番号
   business_date TEXT NOT NULL,              -- YYYY-MM-DD
   mode          TEXT NOT NULL CHECK (mode IN ('eatin', 'takeout')),
@@ -96,7 +98,7 @@ CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -120,6 +122,8 @@ function migrate(db) {
     if (!cols("orders").includes("request_id")) db.exec("ALTER TABLE orders ADD COLUMN request_id TEXT");                 // v2: 二重注文防止
     if (!cols("orders").includes("settled_at")) db.exec("ALTER TABLE orders ADD COLUMN settled_at TEXT");                 // v3: レジ会計
     if (!cols("orders").includes("estimated_minutes")) db.exec("ALTER TABLE orders ADD COLUMN estimated_minutes INTEGER"); // v4: できあがり目安
+    if (!cols("orders").includes("party_adults")) db.exec("ALTER TABLE orders ADD COLUMN party_adults INTEGER");         // v7: 人数（大人）
+    if (!cols("orders").includes("party_children")) db.exec("ALTER TABLE orders ADD COLUMN party_children INTEGER");     // v7: 人数（お子さま）
     if (!cols("order_lines").includes("done_at")) db.exec("ALTER TABLE order_lines ADD COLUMN done_at TEXT");          // v6: 品目ごとのできあがり
     const addAllergens = !cols("items").includes("allergens");
     if (addAllergens) db.exec("ALTER TABLE items ADD COLUMN allergens TEXT NOT NULL DEFAULT '[]'");                        // v3: アレルギー表示

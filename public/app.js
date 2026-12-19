@@ -504,10 +504,79 @@
     $("#tableSelect").hidden = !!n;
     $("#tableFixed").hidden = !n;
     if (n) {
-      $("#tableBanner").textContent = t("table.banner", { n });
       $("#tableFixed").textContent = `${t("form.tableN", { n })} ${t("table.fixedNote")}`;
       $("#tableSelect").value = n;
     }
+    renderParty();
+  }
+
+  // ---------- 人数（B-045）：QR で来たら最初に「何名様ですか？」 ----------
+  // どれを使うか・範囲は party.js（単体テスト付き）。端末に残し、同じテーブルで3時間は聞き直さない
+  const partyNow = () => window.party.current(store.get("ts_party", null), qrTable(), Date.now());
+  const partyChosen = () => { const p = partyNow(); return p && !p.skipped ? p : null; };
+  const hasKids = () => state.mode === "eatin" && window.party.hasKids(partyChosen());
+  const partyText = (p) => t("party.savedWho", { a: p.adults }) + (p.children ? t("party.savedKids", { c: p.children }) : "");
+  function renderParty() {
+    const table = D ? qrTable() : "";
+    const card = $("#partyCard");
+    const p = partyNow();
+    const editing = !!table && (state.partyEdit || !p);
+    card.hidden = !editing;
+    if (!table) { state.partyEdit = false; return; }
+    const chosen = partyChosen();
+    const sum = chosen ? t("party.summary", { a: chosen.adults }) + (chosen.children ? t("party.summaryKids", { c: chosen.children }) : "") : "";
+    $("#tableBanner").innerHTML = `<span>${esc(t("table.banner", { n: table }))}</span>` + (editing ? ""
+      : `<span class="party-sum">${esc(sum)}<button class="party-change" data-party="edit">${esc(t(chosen ? "party.change" : "party.choose"))}</button></span>`);
+    if (!editing) return;
+    const d = state.partyDraft || (state.partyDraft = window.party.normalize(chosen) || { ...window.party.DEFAULT });
+    const row = (who) => {
+      const name = t(`party.${who}`);
+      const min = who === "adults" ? 1 : 0;
+      return `<div class="party-row" role="group" aria-labelledby="party-${who}">
+        <span class="party-who" id="party-${who}">${esc(name)}</span>
+        <button class="qty-btn" data-party="${who}:-1" aria-label="${esc(t("party.dec", { who: name }))}" ${d[who] <= min ? "disabled" : ""}>−</button>
+        <b class="party-n">${esc(t("party.unit", { n: d[who] }))}</b>
+        <button class="qty-btn" data-party="${who}:1" aria-label="${esc(t("party.inc", { who: name }))}" ${d[who] >= window.party.MAX ? "disabled" : ""}>＋</button>
+      </div>`;
+    };
+    card.innerHTML = `<h2 class="section-title" id="partyTitle">${esc(t("party.title"))}</h2>
+      <p class="party-lead">${esc(t("party.lead"))}</p>
+      ${row("adults")}${row("children")}
+      <div class="party-actions">
+        <button class="btn btn-primary grow" data-party="ok">${esc(t("party.ok"))}</button>
+        <button class="btn btn-ghost" data-party="later">${esc(t("party.later"))}</button>
+      </div>`;
+  }
+  function partyAction(a) {
+    if (a === "edit") {
+      state.partyEdit = true;
+      state.partyDraft = null;
+      renderParty();
+      $("#partyTitle")?.setAttribute("tabindex", "-1");
+      $("#partyTitle")?.focus();
+      return;
+    }
+    if (a === "ok" || a === "later") {
+      const table = qrTable();
+      if (a === "ok" && state.partyDraft) store.set("ts_party", { table, ...window.party.normalize(state.partyDraft), at: Date.now() });
+      else if (a === "later" && !partyChosen()) store.set("ts_party", { table, skipped: true, at: Date.now() });
+      state.partyEdit = false;
+      state.partyDraft = null;
+      renderParty();
+      if (state.view === "menu") renderUpsell();
+      const chosen = partyChosen();
+      if (a === "ok" && chosen) { vibrate(15); toast(t("party.saved", { who: partyText(chosen) })); }
+      $("#tableBanner .party-change")?.focus({ preventScroll: true });
+      return;
+    }
+    const [who, delta] = a.split(":");
+    state.partyDraft = window.party.step(state.partyDraft, who, Number(delta));
+    renderParty();
+    // 押したボタンが使えなくなったら（0人・20人）、反対のボタンへ
+    const same = $(`#partyCard [data-party="${who}:${delta}"]`);
+    const other = $(`#partyCard [data-party="${who}:${-Number(delta)}"]`);
+    (same && !same.disabled ? same : other)?.focus({ preventScroll: true });
+    announce(t("party.now", { who: t(`party.${who}`), n: t("party.unit", { n: state.partyDraft[who] }) }));
   }
   function setupShop() {
     const s = season();
@@ -663,6 +732,7 @@
     return window.upsell.suggest(D.items, cartItems, {
       hour: new Date().getHours(),
       takeout: state.mode !== "eatin",
+      kids: hasKids(), // お子さま連れ（人数で選んだ）なら、夜でもお酒を勧めない（B-045）
       ok: (i) => !i.soldOut && visible(i),
     }).map((s) => ({ item: itemById[s.id], reason: s.reason })).filter((s) => s.item);
   }
@@ -800,6 +870,7 @@
     const payload = {
       mode: state.mode,
       tableNo: eatin ? Number(tableNo) : undefined,
+      party: window.party.forOrder(partyChosen(), eatin), // 人数（選んだときだけ。B-045）
       pickupTime: eatin ? undefined : $("#timeSelect").value,
       customerName: $("#nameInput").value,
       note: $("#noteInput").value,
@@ -1098,7 +1169,10 @@
     const c = lastCall();
     $("#callPending").hidden = !c;
     if (c) $("#callPending").textContent = t("call.pendingNote", { when: callWhen(c) });
-    $("#callReasons").innerHTML = D.callReasons.map((r) =>
+    // お子さま連れのテーブルだけ「お子さま用の食器・いす」を先頭に出す（B-045）
+    const kids = hasKids();
+    const reasons = window.party.callReasons(D.callReasons, kids);
+    $("#callReasons").innerHTML = reasons.map((r) =>
       `<button class="call-reason" data-reason="${r.id}"><span aria-hidden="true">${esc(r.emoji)}</span>${esc(EN() ? r.en : r.name)}</button>`).join("");
     state.callOpen = true;
     showSheet("#callSheet");
@@ -1231,10 +1305,11 @@
   // ---------- イベント ----------
   function bind() {
     document.addEventListener("click", (e) => {
-      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-again],[data-open],[data-mode],[data-reason],[data-aexclude],[data-aopen]");
+      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-again],[data-open],[data-mode],[data-reason],[data-aexclude],[data-aopen],[data-party]");
       if (!el) return;
       const d = el.dataset;
-      if (d.aexclude) excludeAllergens(d.aexclude.split(","));
+      if (d.party) partyAction(d.party);
+      else if (d.aexclude) excludeAllergens(d.aexclude.split(","));
       else if (d.aopen) openAllergenPanel();
       else if (d.quick) quickAdd(d.quick);
       else if (d.item) openSheet(d.item);

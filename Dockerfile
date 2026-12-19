@@ -6,7 +6,10 @@ ENV NODE_ENV=production \
     TZ=Asia/Tokyo \
     PORT=3000 \
     DATA_DIR=/data
-RUN apk add --no-cache tzdata \
+# 元イメージの Alpine のパッケージを最新の修正版に上げる（B-048：busybox・ssl_client の CVE-2026-124747 など。
+# 元イメージの更新を待たずに、Alpine の修正版が出た時点で直す）
+RUN apk upgrade --no-cache \
+ && apk add --no-cache tzdata \
  # 実行時は node だけを使う。npm・yarn・corepack は使わないため削除し、
  # それらに含まれるライブラリの脆弱性（Trivy の検出対象）と攻撃面を減らす。
  # コンテナ内でバックアップを取るときは node scripts/backup.js を直接実行する
