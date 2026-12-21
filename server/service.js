@@ -351,9 +351,14 @@ export function createOrder(db, input, now = new Date(), opts = {}) {
     for (const l of o.lines) {
       lineStmt.run(orderId, l.itemId, l.name, l.emoji, JSON.stringify(l.options), l.optionLabel, l.unitPrice, l.qty);
     }
+    // テーブルのカートから注文する（B-043）：注文する数がカートに残っていなければ断る（注文ごと取り消す）。
+    // 同じテーブルのほかのスマホが先に同じ料理を注文した・減らしたときに、二重に注文されないように
+    if (input.sharedCart === true && o.mode === "eatin") {
+      applyTableCart(db, o.tableNo, o.lines.map((l) => ({ itemId: l.itemId, options: l.options, delta: -l.qty })), now, { fromOrder: true });
+    }
     return orderId;
   });
-  return { order: getOrderById(db, id), created: true };
+  return { order: getOrderById(db, id), created: true, sharedCart: input.sharedCart === true && o.mode === "eatin" };
 }
 
 function hydrate(db, row) {
@@ -583,48 +588,61 @@ export function getTableCart(db, tableNo, now = new Date()) {
  * テーブルのカートを変える。changes: [{ itemId, options, delta }]（delta は増やす数。マイナスで減らす）。
  * 0 以下になった行は消す。増やすときは売り切れ・季節外・必須の選択を確かめる（注文から差し引くときは確かめない）
  */
-export function changeTableCart(db, tableNo, changes, now = new Date(), { fromOrder = false } = {}) {
+export function changeTableCart(db, tableNo, changes, now = new Date()) {
+  return transaction(db, () => applyTableCart(db, tableNo, changes, now));
+}
+/** カートの変更の形を確かめる（回数制限で数える前に、壊れた要求を断るため） */
+export function checkTableCartRequest(tableNo, changes) {
   const n = requireTable(tableNo);
   if (!Array.isArray(changes) || changes.length === 0 || changes.length > MAX_LINES) {
     throw new HttpError(400, "カートの変更が不正です", "cart_invalid");
   }
+  return n;
+}
+/**
+ * changeTableCart の中身（トランザクションの中で呼ぶ）。fromOrder のときは注文から差し引く：
+ * 注文する数がカートに残っていなければ 409 cart_changed（ほかのスマホが先に注文した・減らした）
+ */
+function applyTableCart(db, tableNo, changes, now, { fromOrder = false } = {}) {
+  const n = checkTableCartRequest(tableNo, changes);
   const itemStmt = db.prepare("SELECT * FROM items WHERE id = ?");
   const groups = getMenu(db, { all: true, now }).optionGroups;
   const season = getSeasonInfo(db, now);
   const ts = now.toISOString();
-  return transaction(db, () => {
-    expireTableCart(db, n, now);
-    const find = db.prepare("SELECT id, qty FROM table_cart_lines WHERE table_no = ? AND item_id = ? AND options = ?");
-    for (const c of changes) {
-      if (!isPlainObject(c)) throw new HttpError(400, "カートの変更が不正です", "cart_invalid");
-      const delta = c.delta;
-      if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_QTY) throw new HttpError(400, "数量が不正です", "cart_invalid");
-      const item = itemStmt.get(String(c.itemId));
-      if (!item) {
-        if (delta < 0) continue; // メニューから消えた料理を減らす：もう行がないので何もしない
-        throw new HttpError(400, "存在しない商品が含まれています", "cart_invalid");
-      }
-      if (delta > 0 && !fromOrder) {
-        if (item.sold_out) throw new HttpError(409, `「${item.name}」は売り切れました`, "sold_out", { itemId: item.id });
-        if (!inSeason(JSON.parse(item.seasons), season.id)) {
-          throw new HttpError(409, `「${item.name}」は現在の季節（${season.name}）には提供していません`, "out_of_season", { itemId: item.id });
-        }
-      }
-      const { normalized } = normalizeOptions(item, c.options, groups, { requireRequired: delta > 0 && !fromOrder });
-      const key = cartOptionsKey(normalized);
-      const row = find.get(n, item.id, key);
-      const qty = Math.min(MAX_QTY, (row?.qty ?? 0) + delta);
-      if (row && qty <= 0) db.prepare("DELETE FROM table_cart_lines WHERE id = ?").run(row.id);
-      else if (row) db.prepare("UPDATE table_cart_lines SET qty = ?, updated_at = ? WHERE id = ?").run(qty, ts, row.id);
-      else if (qty > 0) {
-        const { count } = db.prepare("SELECT COUNT(*) AS count FROM table_cart_lines WHERE table_no = ?").get(n);
-        if (count >= MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています", "cart_full");
-        db.prepare("INSERT INTO table_cart_lines (table_no, item_id, options, qty, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-          .run(n, item.id, key, qty, ts, ts);
+  expireTableCart(db, n, now);
+  const find = db.prepare("SELECT id, qty FROM table_cart_lines WHERE table_no = ? AND item_id = ? AND options = ?");
+  for (const c of changes) {
+    if (!isPlainObject(c)) throw new HttpError(400, "カートの変更が不正です", "cart_invalid");
+    const delta = c.delta;
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_QTY) throw new HttpError(400, "数量が不正です", "cart_invalid");
+    const item = itemStmt.get(String(c.itemId));
+    if (!item) {
+      if (delta < 0) continue; // メニューから消えた料理を減らす：もう行がないので何もしない
+      throw new HttpError(400, "存在しない商品が含まれています", "cart_invalid");
+    }
+    if (delta > 0 && !fromOrder) {
+      if (item.sold_out) throw new HttpError(409, `「${item.name}」は売り切れました`, "sold_out", { itemId: item.id });
+      if (!inSeason(JSON.parse(item.seasons), season.id)) {
+        throw new HttpError(409, `「${item.name}」は現在の季節（${season.name}）には提供していません`, "out_of_season", { itemId: item.id });
       }
     }
-    return readTableCart(db, n);
-  });
+    const { normalized } = normalizeOptions(item, c.options, groups, { requireRequired: delta > 0 && !fromOrder });
+    const key = cartOptionsKey(normalized);
+    const row = find.get(n, item.id, key);
+    if (fromOrder && (row?.qty ?? 0) < -delta) {
+      throw new HttpError(409, "同じテーブルのほかのスマホで、カートが変わりました。内容を確かめてから、もう一度お送りください", "cart_changed");
+    }
+    const qty = Math.min(MAX_QTY, (row?.qty ?? 0) + delta);
+    if (row && qty <= 0) db.prepare("DELETE FROM table_cart_lines WHERE id = ?").run(row.id);
+    else if (row) db.prepare("UPDATE table_cart_lines SET qty = ?, updated_at = ? WHERE id = ?").run(qty, ts, row.id);
+    else if (qty > 0) {
+      const { count } = db.prepare("SELECT COUNT(*) AS count FROM table_cart_lines WHERE table_no = ?").get(n);
+      if (count >= MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています", "cart_full");
+      db.prepare("INSERT INTO table_cart_lines (table_no, item_id, options, qty, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(n, item.id, key, qty, ts, ts);
+    }
+  }
+  return readTableCart(db, n);
 }
 
 /** テーブルのカートを空にする（レジで会計が済んだとき。次のお客様に前の料理が残らないように） */

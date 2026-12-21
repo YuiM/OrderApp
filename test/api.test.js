@@ -613,3 +613,49 @@ test("テーブルのカート：同じテーブルでメニューを開いて�
   assert.deepEqual(none.got, []);
   assert.deepEqual((await req("/api/tables/4/cart")).body.lines, []);
 });
+
+test("テーブルのカート：2台が同じカートを注文しても、2回目は cart_changed で断り二重に注文しない", async () => {
+  const pasta = { itemId: "s1", qty: 2, options: { pastaSize: [0] } };
+  await req("/api/tables/10/cart", { method: "POST", body: { changes: [{ itemId: "s1", options: { pastaSize: [0] }, delta: 2 }] } });
+  const count = () => db.prepare("SELECT COUNT(*) AS n FROM orders WHERE table_no = 10").get().n;
+  const before = count();
+  const a = await req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 10, sharedCart: true, lines: [pasta] } });
+  assert.equal(a.status, 201);
+  // B は確認の画面を開いたまま、同じパスタ×2 を送る
+  const b = await req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 10, sharedCart: true, lines: [pasta] } });
+  assert.equal(b.status, 409);
+  assert.equal(b.body.code, "cart_changed");
+  assert.equal(count(), before + 1, "注文は1件だけ（断った注文は作らない）");
+  // カートに残っている分より多く頼んでも断る（一部だけ差し引かない）
+  await req("/api/tables/10/cart", { method: "POST", body: { changes: [{ itemId: "s1", options: { pastaSize: [0] }, delta: 1 }, { itemId: "a2", options: {}, delta: 1 }] } });
+  const c = await req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 10, sharedCart: true, lines: [{ itemId: "a2", qty: 1, options: {} }, pasta] } });
+  assert.equal(c.body.code, "cart_changed");
+  assert.deepEqual((await req("/api/tables/10/cart")).body.lines.map((l) => [l.itemId, l.qty]), [["s1", 1], ["a2", 1]]);
+  await req("/api/tables/10/cart", { method: "POST", body: { changes: [{ itemId: "s1", options: { pastaSize: [0] }, delta: -1 }, { itemId: "a2", options: {}, delta: -1 }] } });
+});
+
+test("テーブルのカート：同じ requestId の送り直しは、もう一度足さない", async () => {
+  const body = { changes: [{ itemId: "a2", options: {}, delta: 2 }], requestId: "0123456789abcdef" };
+  assert.equal((await req("/api/tables/11/cart", { method: "POST", body })).body.lines[0].qty, 2);
+  assert.equal((await req("/api/tables/11/cart", { method: "POST", body })).body.lines[0].qty, 2, "応答が届かず送り直しても2のまま");
+  assert.equal((await req("/api/tables/11/cart", { method: "POST", body: { ...body, requestId: "fedcba9876543210" } })).body.lines[0].qty, 4);
+  // 別のテーブルでは同じ requestId でも別の変更
+  assert.equal((await req("/api/tables/12/cart", { method: "POST", body })).body.lines[0].qty, 2);
+  for (const n of [11, 12]) await req(`/api/tables/${n}/cart`, { method: "POST", body: { changes: [{ itemId: "a2", options: {}, delta: -99 }] } });
+});
+
+test("テーブルのカート：壊れた要求はテーブルの回数制限に数えない（ほかのお客様のテーブルを止められない）", async () => {
+  const s2 = createApp({ db, kitchenKey: KEY, clock: () => NOON, limits: { cartPerTable: 2 } });
+  await new Promise((r) => s2.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${s2.address().port}/api/tables/13/cart`;
+  const post = (body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.status);
+  try {
+    for (let i = 0; i < 5; i++) assert.equal(await post({ changes: [] }), 400);
+    assert.equal(await post({ changes: [{ itemId: "a2", options: {}, delta: 1 }] }), 200);
+    assert.equal(await post({ changes: [{ itemId: "a2", options: {}, delta: -1 }] }), 200);
+    assert.equal(await post({ changes: [{ itemId: "a2", options: {}, delta: 1 }] }), 429);
+  } finally {
+    s2.closeStreams();
+    await new Promise((r) => s2.close(r));
+  }
+});

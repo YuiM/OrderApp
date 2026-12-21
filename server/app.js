@@ -7,7 +7,7 @@ import {
   listOrders, updateStatus, summary, setSeasonMode, getOrdering, setOrdering,
   listBills, settleOrders, createSession, checkSession, deleteSession, businessDate,
   createCall, listOpenCalls, handleCall,
-  tableNoOf, getTableCart, changeTableCart, clearTableCart,
+  tableNoOf, getTableCart, changeTableCart, clearTableCart, checkTableCartRequest,
 } from "./service.js";
 import {
   securityHeaders, RateLimiter, pickEncoding, compress, etagOf, parseCookies, safeEqual,
@@ -49,7 +49,7 @@ export function createApp({
 }) {
   const startedAt = Date.now();
   const headers = securityHeaders({ hsts: secureCookies });
-  const BASE_LIMITS = { ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10, cartPerIp: 600, cartPerTable: 600 };
+  const BASE_LIMITS = { ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10, cartPerIp: 3000, cartPerTable: 600 };
   // limitScale は脆弱性スキャン環境専用（本番では config.js が 1 以外を拒否する）
   const L = {
     ...Object.fromEntries(Object.entries(BASE_LIMITS).map(([k, v]) => [k, Math.round(v * limitScale)])),
@@ -61,6 +61,15 @@ export function createApp({
   const callLimiter = new RateLimiter({ limit: L.callsPerTable, windowMs: 10 * 60_000 });
   const cartIpLimiter = new RateLimiter({ limit: L.cartPerIp, windowMs: 10 * 60_000 });
   const cartTableLimiter = new RateLimiter({ limit: L.cartPerTable, windowMs: 10 * 60_000 });
+  // カートの変更の再送（応答が届かなかった）を見分ける：「テーブル:requestId」→ 受け付けた時刻。10分・2000件まで（古い順に消す）
+  const cartRequests = new Map();
+  function rememberCartRequest(key) {
+    cartRequests.set(key, Date.now());
+    for (const [k, at] of cartRequests) {
+      if (cartRequests.size <= 2000 && Date.now() - at <= 10 * 60_000) break;
+      cartRequests.delete(k);
+    }
+  }
   const opts = () => ({ hoursEnforced });
 
   // ---------- Server-Sent Events ----------
@@ -261,10 +270,18 @@ export function createApp({
     if ((match = p.match(/^\/api\/tables\/(\d{1,3})\/cart$/))) {
       if (m === "GET") return json(req, res, 200, getTableCart(db, match[1], now));
       if (m === "POST") {
+        // IP ごと（店の Wi-Fi では同じ IP になるので多め）は先に、テーブルごとは形を確かめてから数える
+        // （壊れた要求を送り続けて、ほかのお客様のテーブルを止められないように）
         limited(cartIpLimiter.take(clientIp(req)), "短時間に多くの操作があったため、しばらくお待ちください");
-        limited(cartTableLimiter.take(`t${Number(match[1])}`), "このテーブルのカートの操作が短時間に多すぎます。スタッフにお声がけください");
         const body = await readJson(req);
-        const cart = changeTableCart(db, match[1], body?.changes, now);
+        const n = checkTableCartRequest(match[1], body?.changes);
+        // 同じ requestId の再送は、もう一度足さずに今のカートを返す（応答が届かず送り直したとき）
+        const rid = typeof body?.requestId === "string" && /^[0-9a-f]{8,64}$/.test(body.requestId) ? `${n}:${body.requestId}` : "";
+        const seenAt = rid && cartRequests.get(rid);
+        if (seenAt && Date.now() - seenAt <= 10 * 60_000) return json(req, res, 200, getTableCart(db, n, now));
+        limited(cartTableLimiter.take(`t${n}`), "このテーブルのカートの操作が短時間に多すぎます。スタッフにお声がけください");
+        const cart = changeTableCart(db, n, body.changes, now);
+        if (rid) rememberCartRequest(rid);
         publishTableCart(cart.tableNo, { type: "changed", device: deviceOf(body) });
         return json(req, res, 200, cart);
       }
@@ -276,20 +293,13 @@ export function createApp({
       if (body?.mode === "eatin" && Number.isInteger(Number(body.tableNo))) {
         limited(orderTableLimiter.take(`t${Number(body.tableNo)}`), "このテーブルからの注文が短時間に多すぎます。スタッフにお声がけください");
       }
-      const { order, created } = createOrder(db, body, now, opts());
+      const { order, created, sharedCart } = createOrder(db, body, now, opts());
       if (!created) return json(req, res, 200, toCustomerView(order)); // 再送：同じ注文を返す
       logger.info("order created", { no: order.orderNo, mode: order.mode, table: order.tableNo, total: order.total, lines: order.lines.length });
       publishOrder(order, "created");
-      // テーブルのカートから注文した分を差し引き、同じテーブルのほかのスマホに知らせる（B-043）。
-      // 注文を送ったあとに足された料理は残る。差し引けなくても注文は成功のまま
-      if (body.sharedCart === true && order.mode === "eatin") {
-        try {
-          changeTableCart(db, order.tableNo, order.lines.map((l) => ({ itemId: l.itemId, options: l.options, delta: -l.qty })), now, { fromOrder: true });
-          publishTableCart(order.tableNo, { type: "ordered", orderNo: order.orderNo, device: deviceOf(body) });
-        } catch (err) {
-          logger.warn("table cart not updated", { table: order.tableNo, error: String(err.message || err) });
-        }
-      }
+      // テーブルのカートから注文した分は createOrder が差し引き済み（足りなければ 409 cart_changed で注文しない）。
+      // 同じテーブルのほかのスマホに知らせる（B-043）
+      if (sharedCart) publishTableCart(order.tableNo, { type: "ordered", orderNo: order.orderNo, device: deviceOf(body) });
       return json(req, res, 201, toCustomerView(order));
     }
 

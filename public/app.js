@@ -905,6 +905,16 @@
       vibrate([20, 40, 20]);
       openOrder(order);
     } catch (e) {
+      if (e.code === "cart_changed") {
+        // 同じテーブルのほかのスマホが先に注文した・減らした（B-043）：確認の画面を閉じて、今のカートを見せる
+        shared.pendingRemote = true;
+        state.submitting = false;
+        closeSheet();
+        go("cart");
+        toast(t("err.cart_changed"));
+        announce(t("err.cart_changed"));
+        return;
+      }
       if (e.status !== 409) { toast(e.message); return; }
       // 売り切れ・受付停止など：最新のメニューに更新し、何が起きたかを1つのメッセージで伝える
       await loadMenu({ dropToast: false });
@@ -924,13 +934,13 @@
   // 確認の画面を開いている間・送っている間は、ほかのスマホの変更を手元に入れない（見た内容と違うものを送らないため）
   const TC = window.tableCart;
   const DEVICE = store.get("ts_device", null) || (() => { const id = randomId(); store.set("ts_device", id); return id; })();
-  const shared = { table: "", base: [], timer: 0, inflight: null, pendingRemote: false };
+  const shared = { table: "", base: [], timer: 0, inflight: null, pendingRemote: false, req: null };
   const saveBase = () => store.set("ts_cart_base", { table: shared.table, lines: shared.base });
   const holdRemote = () => state.confirmOpen || state.submitting;
-  function scheduleCartSync() {
+  function scheduleCartSync(ms = 250) {
     if (!shared.table) return;
     clearTimeout(shared.timer);
-    shared.timer = setTimeout(syncCart, 250); // 「＋」の連打は1回にまとめて送る
+    shared.timer = setTimeout(syncCart, ms); // 「＋」の連打は1回にまとめて送る
   }
   /** まだ送っていない変更（手元のカートと base の差）をサーバーへ送る */
   async function syncCart() {
@@ -939,10 +949,15 @@
     const changes = TC.diff(shared.base, state.cart);
     if (!changes.length) return;
     const sent = TC.apply(state.cart, []);
+    // 同じ変更の送り直し（応答が届かなかった）は同じ requestId にする。サーバーは2回目を足さない
+    const sig = JSON.stringify(changes);
+    if (shared.req?.sig !== sig) shared.req = { sig, id: randomId() };
     let retry = false;
+    let later = 0;
     shared.inflight = (async () => {
       try {
-        const res = await api(`/api/tables/${shared.table}/cart`, { method: "POST", body: JSON.stringify({ changes, device: DEVICE }) });
+        const res = await api(`/api/tables/${shared.table}/cart`, { method: "POST", body: JSON.stringify({ changes, device: DEVICE, requestId: shared.req.id }) });
+        shared.req = null;
         if (holdRemote()) { shared.base = sent; shared.pendingRemote = true; } // 送った分は届いた。ほかのスマホの分はあとで
         else adoptServer(res.lines, TC.diff(sent, state.cart), false);
         saveBase();
@@ -953,17 +968,20 @@
           shared.inflight = null;
           await loadMenu();
           retry = true;
-        } else if (e.status && e.status < 500) {
+        } else if (!e.status || e.status === 429 || e.status >= 500) {
+          // 通信の失敗・混雑（429）・サーバーの不調：手元のカートはそのまま残し、少し待って送り直す
+          later = e.status === 429 ? 30_000 : 10_000;
+        } else {
           // 受け付けられない変更は捨てて、サーバーのカートに合わせる
           toast(e.message);
           shared.base = TC.apply(state.cart, []);
           shared.pendingRemote = true;
         }
-        // 通信の失敗：手元のカートはそのまま。次に変えたとき・画面に戻ったときに送り直す
       }
     })();
     try { await shared.inflight; } finally { shared.inflight = null; }
-    if (shared.pendingRemote && !holdRemote()) fetchSharedCart();
+    if (later) scheduleCartSync(later);
+    else if (shared.pendingRemote && !holdRemote()) fetchSharedCart();
     else if (retry && TC.diff(shared.base, state.cart).length) scheduleCartSync();
   }
   /** サーバーのカートに、まだ送っていない変更（pending）を重ねて手元のカートにする */
@@ -1006,6 +1024,8 @@
     if (!shared.table || String(data.tableNo) !== shared.table || data.device === DEVICE) return;
     if (data.type === "ordered" && Number.isInteger(data.orderNo)) {
       const msg = t("share.ordered", { no: pad(data.orderNo) });
+      // 確認の画面を開いていたら閉じる（同じ料理を二重に送らないように。送ってもサーバーが cart_changed で断る）
+      if (state.confirmOpen && !state.submitting) { shared.pendingRemote = true; closeSheet(); }
       toast(msg);
       announce(msg);
     }

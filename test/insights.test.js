@@ -567,10 +567,13 @@ test("テーブルのカート（B-043）：app.js より先に読み込み、�
   assert.ok(html.indexOf("table-cart.js") > 0 && html.indexOf("table-cart.js") < html.indexOf("\"app.js\""));
   const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
   assert.match(app, /TC\.diff\(shared\.base, state\.cart\)/, "送る変更は table-cart.js で計算する");
+  assert.match(app, /e\.code === "cart_changed"/, "先に注文されたときは確認の画面を閉じて今のカートを見せる");
+  assert.match(app, /requestId: shared\.req\.id/, "送り直しは同じ requestId");
+  assert.match(app, /e\.status === 429 \|\| e\.status >= 500/, "混雑・不調では手元のカートを消さない");
   const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
   const ctx = { window: {} };
   new Function("window", src)(ctx.window);
-  for (const k of ["share.note", "share.added", "share.ordered", "err.cart_invalid", "err.cart_full"]) {
+  for (const k of ["share.note", "share.added", "share.ordered", "err.cart_invalid", "err.cart_full", "err.cart_changed"]) {
     assert.ok(ctx.window.I18N.ja[k] && ctx.window.I18N.en[k], k);
   }
 });

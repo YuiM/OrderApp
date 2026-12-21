@@ -41,7 +41,7 @@ components:
       properties:
         mode: { type: string, enum: [eatin, takeout], example: eatin }
         tableNo: { type: integer, minimum: 1, example: 3 }
-        sharedCart: { type: boolean, description: "true のとき（店内飲食）、注文した数だけテーブルのカートから差し引き、同じテーブルのスマホに知らせる（B-043）" }
+        sharedCart: { type: boolean, description: "true のとき（店内飲食）、注文した数だけテーブルのカートから差し引き、同じテーブルのスマホに知らせる（B-043）。カートに足りなければ 409 cart_changed で注文しない" }
         device: { type: string, description: "注文した端末のID（テーブルのカートの知らせで自分を見分ける）" }
         pickupTime: { type: string, example: "できあがり次第" }
         party:
@@ -145,6 +145,7 @@ paths:
               required: [changes]
               properties:
                 device: { type: string, description: "変えた端末のID（16進数8〜64文字）。知らせで自分の変更を見分ける" }
+                requestId: { type: string, description: "16進数8〜64文字。同じ ID の送り直し（10分以内）は足さずに今のカートを返す" }
                 changes:
                   type: array
                   minItems: 1
