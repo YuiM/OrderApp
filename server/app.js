@@ -7,6 +7,7 @@ import {
   listOrders, updateStatus, summary, setSeasonMode, getOrdering, setOrdering,
   listBills, settleOrders, createSession, checkSession, deleteSession, businessDate,
   createCall, listOpenCalls, handleCall,
+  tableNoOf, getTableCart, changeTableCart, clearTableCart, checkTableCartRequest,
 } from "./service.js";
 import {
   securityHeaders, RateLimiter, pickEncoding, compress, etagOf, parseCookies, safeEqual,
@@ -48,7 +49,7 @@ export function createApp({
 }) {
   const startedAt = Date.now();
   const headers = securityHeaders({ hsts: secureCookies });
-  const BASE_LIMITS = { ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10 };
+  const BASE_LIMITS = { ordersPerIp: 120, ordersPerTable: 20, loginPerIp: 10, sseTotal: 2000, ssePerIp: 300, callsPerTable: 10, cartPerIp: 3000, cartPerTable: 600 };
   // limitScale は脆弱性スキャン環境専用（本番では config.js が 1 以外を拒否する）
   const L = {
     ...Object.fromEntries(Object.entries(BASE_LIMITS).map(([k, v]) => [k, Math.round(v * limitScale)])),
@@ -58,10 +59,21 @@ export function createApp({
   const orderTableLimiter = new RateLimiter({ limit: L.ordersPerTable, windowMs: 10 * 60_000 });
   const loginLimiter = new RateLimiter({ limit: L.loginPerIp, windowMs: 10 * 60_000 });
   const callLimiter = new RateLimiter({ limit: L.callsPerTable, windowMs: 10 * 60_000 });
+  const cartIpLimiter = new RateLimiter({ limit: L.cartPerIp, windowMs: 10 * 60_000 });
+  const cartTableLimiter = new RateLimiter({ limit: L.cartPerTable, windowMs: 10 * 60_000 });
+  // カートの変更の再送（応答が届かなかった）を見分ける：「テーブル:requestId」→ 受け付けた時刻。10分・2000件まで（古い順に消す）
+  const cartRequests = new Map();
+  function rememberCartRequest(key) {
+    cartRequests.set(key, Date.now());
+    for (const [k, at] of cartRequests) {
+      if (cartRequests.size <= 2000 && Date.now() - at <= 10 * 60_000) break;
+      cartRequests.delete(k);
+    }
+  }
   const opts = () => ({ hoursEnforced });
 
   // ---------- Server-Sent Events ----------
-  const clients = new Set(); // {res, ip, kind: 'kitchen' | 'order' | 'menu', publicId?}
+  const clients = new Set(); // {res, ip, kind: 'kitchen' | 'order' | 'menu', publicId?, tableNo?}
 
   function sseOpen(req, res, meta) {
     const ip = clientIp(req);
@@ -93,6 +105,12 @@ export function createApp({
   function publishMenu(data) {
     for (const c of clients) if (c.kind === "menu") send(c, "menu", data);
   }
+  /** テーブルのカートが変わったことを、同じテーブルでメニューを開いているスマホに知らせる（B-043）。
+   *  中身は送らない（受け取ったスマホが /api/tables/{n}/cart を読み直す）。device は変えたスマホの端末ID（自分の変更を読み直さないため） */
+  function publishTableCart(tableNo, data) {
+    for (const c of clients) if (c.kind === "menu" && c.tableNo === tableNo) send(c, "cart", { tableNo, ...data });
+  }
+  const deviceOf = (body) => (typeof body?.device === "string" && /^[0-9a-f]{8,64}$/.test(body.device) ? body.device : "");
   function publishOrder(order, event) {
     for (const c of clients) {
       if (c.kind === "kitchen") send(c, event, order);
@@ -244,7 +262,29 @@ export function createApp({
       if (!String(req.headers.accept || "").includes("text/event-stream")) {
         throw new HttpError(406, "このURLは EventSource（text/event-stream）で開いてください", "sse_only");
       }
-      return sseOpen(req, res, { kind: "menu" });
+      // ?table=5 のときは、そのテーブルのカートの変化も届ける（B-043）
+      return sseOpen(req, res, { kind: "menu", tableNo: tableNoOf(url.searchParams.get("table") ?? "") });
+    }
+
+    // テーブルのカート（B-043）：同じテーブルのスマホ数台で1つのカートを作る
+    if ((match = p.match(/^\/api\/tables\/(\d{1,3})\/cart$/))) {
+      if (m === "GET") return json(req, res, 200, getTableCart(db, match[1], now));
+      if (m === "POST") {
+        // IP ごと（店の Wi-Fi では同じ IP になるので多め）は先に、テーブルごとは形を確かめてから数える
+        // （壊れた要求を送り続けて、ほかのお客様のテーブルを止められないように）
+        limited(cartIpLimiter.take(clientIp(req)), "短時間に多くの操作があったため、しばらくお待ちください");
+        const body = await readJson(req);
+        const n = checkTableCartRequest(match[1], body?.changes);
+        // 同じ requestId の再送は、もう一度足さずに今のカートを返す（応答が届かず送り直したとき）
+        const rid = typeof body?.requestId === "string" && /^[0-9a-f]{8,64}$/.test(body.requestId) ? `${n}:${body.requestId}` : "";
+        const seenAt = rid && cartRequests.get(rid);
+        if (seenAt && Date.now() - seenAt <= 10 * 60_000) return json(req, res, 200, getTableCart(db, n, now));
+        limited(cartTableLimiter.take(`t${n}`), "このテーブルのカートの操作が短時間に多すぎます。スタッフにお声がけください");
+        const cart = changeTableCart(db, n, body.changes, now);
+        if (rid) rememberCartRequest(rid);
+        publishTableCart(cart.tableNo, { type: "changed", device: deviceOf(body) });
+        return json(req, res, 200, cart);
+      }
     }
 
     if (m === "POST" && p === "/api/orders") {
@@ -253,10 +293,13 @@ export function createApp({
       if (body?.mode === "eatin" && Number.isInteger(Number(body.tableNo))) {
         limited(orderTableLimiter.take(`t${Number(body.tableNo)}`), "このテーブルからの注文が短時間に多すぎます。スタッフにお声がけください");
       }
-      const { order, created } = createOrder(db, body, now, opts());
+      const { order, created, sharedCart } = createOrder(db, body, now, opts());
       if (!created) return json(req, res, 200, toCustomerView(order)); // 再送：同じ注文を返す
       logger.info("order created", { no: order.orderNo, mode: order.mode, table: order.tableNo, total: order.total, lines: order.lines.length });
       publishOrder(order, "created");
+      // テーブルのカートから注文した分は createOrder が差し引き済み（足りなければ 409 cart_changed で注文しない）。
+      // 同じテーブルのほかのスマホに知らせる（B-043）
+      if (sharedCart) publishTableCart(order.tableNo, { type: "ordered", orderNo: order.orderNo, device: deviceOf(body) });
       return json(req, res, 201, toCustomerView(order));
     }
 
@@ -390,6 +433,12 @@ export function createApp({
         logger.info(settled ? "bill settled" : "bill reopened", { orders: orders.map((o) => o.orderNo), total: orders.reduce((s, o) => s + o.total, 0) });
         for (const o of orders) publishOrder(o, "updated");
         toKitchen("bills", { changed: true });
+        // 会計が済んだテーブルのカートを空にする（次のお客様に前の料理が残らないように。B-043）
+        if (settled) {
+          for (const n of new Set(orders.filter((o) => o.mode === "eatin").map((o) => o.tableNo))) {
+            if (clearTableCart(db, n)) publishTableCart(n, { type: "cleared" });
+          }
+        }
         return json(req, res, 200, { orders });
       }
     }

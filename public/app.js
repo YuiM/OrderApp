@@ -99,7 +99,8 @@
   const state = {
     view: "menu",
     mode: store.get("ts_mode", "eatin"),
-    cart: store.get("ts_cart", []),        // {key, id, qty, opts:{groupKey:[choiceIndex]}}
+    // {key, id, qty, opts:{groupKey:[choiceIndex]}}。行の見分け方（key）は table-cart.js の keyOf にそろえる
+    cart: window.tableCart.apply(store.get("ts_cart", []), []),
     history: store.get("ts_history", []),  // サーバーから返った注文（お客様用ビュー）
     query: "",
     excludeAllergens: store.get("ts_allergens", []),
@@ -114,6 +115,7 @@
     store.set("ts_cart", state.cart);
     store.set("ts_mode", state.mode);
     store.set("ts_history", state.history.slice(0, 30));
+    scheduleCartSync(); // 同じテーブルのスマホと共有しているときは、変えた分をサーバーへ（B-043）
   };
   const STEP_ORDER = ["received", "cooking", "ready"];
 
@@ -475,7 +477,11 @@
   function refreshIfPending() { if (menuPending) refreshMenu(); }
   function startMenuLive() {
     if (!("EventSource" in window)) return; // 古いブラウザは1分ごとの読み直しだけ
-    const live = new EventSource("/api/menu/events");
+    const table = qrTable();
+    const live = new EventSource("/api/menu/events" + (table ? `?table=${encodeURIComponent(table)}` : ""));
+    // 同じテーブルのほかのスマホがカートを変えた（B-043）。つなぎ直したときは、切れている間の変化を読み直す
+    live.addEventListener("cart", (ev) => { try { onRemoteCart(JSON.parse(ev.data)); } catch { /* 壊れた知らせは無視 */ } });
+    live.addEventListener("open", () => fetchSharedCart());
     live.addEventListener("menu", (ev) => {
       let data = {};
       try { data = JSON.parse(ev.data); } catch { /* 種類が分からなくても読み直す */ }
@@ -677,6 +683,7 @@
     if (sheetReturnFocus?.isConnected) sheetReturnFocus.focus({ preventScroll: true });
     sheetReturnFocus = null;
     refreshIfPending(); // 開いている間に届いたメニューの変化を反映する（B-023）
+    if (shared.pendingRemote && !state.submitting) fetchSharedCart(); // 確認の画面の間に届いたカートの変化（B-043）
   }
   // シート表示中は Tab キーのフォーカスをシート内に閉じ込める（キーボード・読み上げ利用者向け）
   function trapFocus(e) {
@@ -703,10 +710,10 @@
     $$("#sheetOptions .opt").forEach((l) => l.classList.toggle("checked", l.querySelector("input").checked));
   }
   function addToCart(id, opts, qty) {
-    const key = id + "|" + JSON.stringify(opts);
+    const key = window.tableCart.keyOf(id, opts);
     const exist = state.cart.find((c) => c.key === key);
     if (exist) exist.qty = Math.min(99, exist.qty + qty);
-    else state.cart.push({ key, id, qty, opts });
+    else state.cart.push({ key, id, qty, opts: window.tableCart.canonical(opts) });
   }
   function bumpBadge() {
     const badge = $("#cartCount");
@@ -775,6 +782,9 @@
     if (!D) return;
     const empty = state.cart.length === 0;
     $("#cartEmpty").hidden = !empty;
+    // 同じテーブルのスマホと共有していることを伝える（B-043）
+    $("#cartShareNote").hidden = !shared.table;
+    if (shared.table) $("#cartShareNote").textContent = t("share.note", { n: shared.table });
     $("#orderForm").hidden = empty;
     $("#summaryCard").hidden = empty;
     $("#cartList").innerHTML = state.cart.map((c, idx) => {
@@ -867,7 +877,11 @@
 
     state.submitting = true;
     renderBottomBar();
+    // 共有のカートは、送る前にまだ送っていない変更をサーバーへ（注文した分をサーバーが差し引くため。B-043）
+    if (shared.table) { clearTimeout(shared.timer); await syncCart(); }
     const payload = {
+      sharedCart: !!shared.table || undefined,
+      device: shared.table ? DEVICE : undefined,
       mode: state.mode,
       tableNo: eatin ? Number(tableNo) : undefined,
       party: window.party.forOrder(partyChosen(), eatin), // 人数（選んだときだけ。B-045）
@@ -884,12 +898,23 @@
       state.pending = null;
       state.history = [order, ...state.history.filter((o) => o.publicId !== order.publicId)];
       state.cart = [];
+      if (shared.table) { shared.base = []; saveBase(); shared.pendingRemote = true; } // サーバーは注文した分だけ差し引き済み
       $("#noteInput").value = "";
       if (eatin) state.table = tableNo;
       save();
       vibrate([20, 40, 20]);
       openOrder(order);
     } catch (e) {
+      if (e.code === "cart_changed") {
+        // 同じテーブルのほかのスマホが先に注文した・減らした（B-043）：確認の画面を閉じて、今のカートを見せる
+        shared.pendingRemote = true;
+        state.submitting = false;
+        closeSheet();
+        go("cart");
+        toast(t("err.cart_changed"));
+        announce(t("err.cart_changed"));
+        return;
+      }
       if (e.status !== 409) { toast(e.message); return; }
       // 売り切れ・受付停止など：最新のメニューに更新し、何が起きたかを1つのメッセージで伝える
       await loadMenu({ dropToast: false });
@@ -899,7 +924,112 @@
     } finally {
       state.submitting = false;
       renderBottomBar();
+      if (shared.pendingRemote) fetchSharedCart(); // 送っている間に、ほかのスマホが足した・変えた分
     }
+  }
+
+  // ---------- テーブルのカート（B-043）：同じテーブルのスマホ数台で1つのカート ----------
+  // 卓上の QR（?table=5）で来たスマホどうしで共有する。サーバーへは「何をいくつ増やす・減らすか」だけを送るので、
+  // 2台が同時に足しても両方残る。計算は table-cart.js（単体テスト付き）。金額はサーバーが注文のときに決める。
+  // 確認の画面を開いている間・送っている間は、ほかのスマホの変更を手元に入れない（見た内容と違うものを送らないため）
+  const TC = window.tableCart;
+  const DEVICE = store.get("ts_device", null) || (() => { const id = randomId(); store.set("ts_device", id); return id; })();
+  const shared = { table: "", base: [], timer: 0, inflight: null, pendingRemote: false, req: null };
+  const saveBase = () => store.set("ts_cart_base", { table: shared.table, lines: shared.base });
+  const holdRemote = () => state.confirmOpen || state.submitting;
+  function scheduleCartSync(ms = 250) {
+    if (!shared.table) return;
+    clearTimeout(shared.timer);
+    shared.timer = setTimeout(syncCart, ms); // 「＋」の連打は1回にまとめて送る
+  }
+  /** まだ送っていない変更（手元のカートと base の差）をサーバーへ送る */
+  async function syncCart() {
+    if (!shared.table) return;
+    if (shared.inflight) { await shared.inflight; return syncCart(); }
+    const changes = TC.diff(shared.base, state.cart);
+    if (!changes.length) return;
+    const sent = TC.apply(state.cart, []);
+    // 同じ変更の送り直し（応答が届かなかった）は同じ requestId にする。サーバーは2回目を足さない
+    const sig = JSON.stringify(changes);
+    if (shared.req?.sig !== sig) shared.req = { sig, id: randomId() };
+    let retry = false;
+    let later = 0;
+    shared.inflight = (async () => {
+      try {
+        const res = await api(`/api/tables/${shared.table}/cart`, { method: "POST", body: JSON.stringify({ changes, device: DEVICE, requestId: shared.req.id }) });
+        shared.req = null;
+        if (holdRemote()) { shared.base = sent; shared.pendingRemote = true; } // 送った分は届いた。ほかのスマホの分はあとで
+        else adoptServer(res.lines, TC.diff(sent, state.cart), false);
+        saveBase();
+        retry = true;
+      } catch (e) {
+        if (e.code === "sold_out" || e.code === "out_of_season") {
+          // 売り切れ：メニューを読み直すと、手元のカートから外れる（外した分はもう一度送る）
+          shared.inflight = null;
+          await loadMenu();
+          retry = true;
+        } else if (!e.status || e.status === 429 || e.status >= 500) {
+          // 通信の失敗・混雑（429）・サーバーの不調：手元のカートはそのまま残し、少し待って送り直す
+          later = e.status === 429 ? 30_000 : 10_000;
+        } else {
+          // 受け付けられない変更は捨てて、サーバーのカートに合わせる
+          toast(e.message);
+          shared.base = TC.apply(state.cart, []);
+          shared.pendingRemote = true;
+        }
+      }
+    })();
+    try { await shared.inflight; } finally { shared.inflight = null; }
+    if (later) scheduleCartSync(later);
+    else if (shared.pendingRemote && !holdRemote()) fetchSharedCart();
+    else if (retry && TC.diff(shared.base, state.cart).length) scheduleCartSync();
+  }
+  /** サーバーのカートに、まだ送っていない変更（pending）を重ねて手元のカートにする */
+  function adoptServer(lines, pending, notify) {
+    const before = state.cart;
+    shared.base = TC.fromServer(lines);
+    state.cart = TC.apply(shared.base, pending);
+    store.set("ts_cart", state.cart);
+    const plus = notify ? TC.added(before, state.cart).filter((p) => itemById[p.id]) : [];
+    if (plus.length) {
+      const msg = t("share.added", { items: plus.map((p) => `${nm(itemById[p.id])} ×${p.qty}`).join(EN() ? ", " : "、") });
+      toast(msg);
+      announce(msg);
+    }
+    if (D) renderAll();
+    if (pending.length) scheduleCartSync();
+  }
+  /** サーバーのテーブルのカートを読み直す（ほかのスマホが変えたとき・画面に戻ったとき・つなぎ直したとき） */
+  async function fetchSharedCart({ notify = false } = {}) {
+    if (!shared.table) return;
+    if (holdRemote()) { shared.pendingRemote = true; return; }
+    if (shared.inflight) await shared.inflight;
+    shared.pendingRemote = false;
+    try {
+      const res = await api(`/api/tables/${shared.table}/cart`);
+      if (holdRemote()) { shared.pendingRemote = true; return; }
+      adoptServer(res.lines, TC.diff(shared.base, state.cart), notify);
+      saveBase();
+    } catch { /* 読めなくても、手元のカートで注文を続けられる */ }
+  }
+  /** QR で来たお客様のカートを共有にする。前に保存した base より増えた分（この端末で入れた分）はサーバーへ足す */
+  function startShared() {
+    const table = qrTable();
+    if (!table || shared.table === table) return;
+    shared.table = table;
+    shared.base = TC.savedBase(store.get("ts_cart_base", null), table);
+    fetchSharedCart();
+  }
+  function onRemoteCart(data) {
+    if (!shared.table || String(data.tableNo) !== shared.table || data.device === DEVICE) return;
+    if (data.type === "ordered" && Number.isInteger(data.orderNo)) {
+      const msg = t("share.ordered", { no: pad(data.orderNo) });
+      // 確認の画面を開いていたら閉じる（同じ料理を二重に送らないように。送ってもサーバーが cart_changed で断る）
+      if (state.confirmOpen && !state.submitting) { shared.pendingRemote = true; closeSheet(); }
+      toast(msg);
+      announce(msg);
+    }
+    fetchSharedCart({ notify: data.type === "changed" });
   }
 
   // ---------- 注文状況 ----------
@@ -1424,7 +1554,7 @@
     const refresh = refreshMenu;
     document.addEventListener("visibilitychange", refresh);
     // 画面に戻ったら、切れていた見守りの接続をつなぎ直す（つないだ時点の状況がすぐ届く）。B-041
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) syncWatch(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { syncWatch(); fetchSharedCart(); } });
     startMenuLive();
     // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
     let ticks = 0;
@@ -1459,7 +1589,7 @@
     setHeaderH();
     history.replaceState({ view: "menu" }, "", location.pathname + location.search);
     go("menu", false);
-    loadMenu();
+    loadMenu().then((ok) => { if (ok) startShared(); });
   }
 
   init();

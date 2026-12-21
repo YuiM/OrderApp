@@ -240,31 +240,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
     const qty = Number(line.qty);
     if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) throw new HttpError(400, "数量が不正です");
 
-    const allowed = JSON.parse(item.options);
-    const opts = isPlainObject(line.options) ? line.options : {};
-    for (const key of Object.keys(opts)) {
-      if (!allowed.includes(key)) throw new HttpError(400, `「${item.name}」に指定できないオプションです`);
-    }
-
-    let optionPrice = 0;
-    const labels = [];
-    const normalized = {};
-    for (const key of allowed) {
-      const g = groups[key];
-      const raw = opts[key] ?? [];
-      if (!Array.isArray(raw)) throw new HttpError(400, "オプション形式が不正です");
-      const picks = [...new Set(raw.map(Number))].sort((a, b) => a - b);
-      if (picks.some((i) => !Number.isInteger(i) || i < 0 || i >= g.choices.length)) {
-        throw new HttpError(400, "オプションの選択肢が不正です");
-      }
-      if (g.type === "single" && picks.length > 1) throw new HttpError(400, `${g.name}は1つだけ選択できます`);
-      if (g.required && picks.length === 0) throw new HttpError(400, `「${item.name}」の${g.name}を選択してください`, "option_required", { itemId: item.id });
-      normalized[key] = picks;
-      for (const i of picks) {
-        optionPrice += g.choices[i].price;
-        labels.push(g.choices[i].name);
-      }
-    }
+    const { normalized, optionPrice, labels } = normalizeOptions(item, line.options, groups);
 
     return {
       itemId: item.id,
@@ -293,6 +269,39 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
     total,
     tax: taxOf(total),
   };
+}
+
+/**
+ * 料理のオプションの選択を検証し、選択肢の番号を並べ直す（注文とテーブルのカートで共通）。
+ * requireRequired=false のときは、必須の選択がなくても受け付ける（カートから減らすとき）
+ */
+function normalizeOptions(item, rawOpts, groups, { requireRequired = true } = {}) {
+  const allowed = JSON.parse(item.options);
+  const opts = isPlainObject(rawOpts) ? rawOpts : {};
+  for (const key of Object.keys(opts)) {
+    if (!allowed.includes(key)) throw new HttpError(400, `「${item.name}」に指定できないオプションです`);
+  }
+
+  let optionPrice = 0;
+  const labels = [];
+  const normalized = {};
+  for (const key of allowed) {
+    const g = groups[key];
+    const raw = opts[key] ?? [];
+    if (!Array.isArray(raw)) throw new HttpError(400, "オプション形式が不正です");
+    const picks = [...new Set(raw.map(Number))].sort((a, b) => a - b);
+    if (picks.some((i) => !Number.isInteger(i) || i < 0 || i >= g.choices.length)) {
+      throw new HttpError(400, "オプションの選択肢が不正です");
+    }
+    if (g.type === "single" && picks.length > 1) throw new HttpError(400, `${g.name}は1つだけ選択できます`);
+    if (requireRequired && g.required && picks.length === 0) throw new HttpError(400, `「${item.name}」の${g.name}を選択してください`, "option_required", { itemId: item.id });
+    normalized[key] = picks;
+    for (const i of picks) {
+      optionPrice += g.choices[i].price;
+      labels.push(g.choices[i].name);
+    }
+  }
+  return { normalized, optionPrice, labels };
 }
 
 export const PARTY_MAX = 20;
@@ -342,9 +351,14 @@ export function createOrder(db, input, now = new Date(), opts = {}) {
     for (const l of o.lines) {
       lineStmt.run(orderId, l.itemId, l.name, l.emoji, JSON.stringify(l.options), l.optionLabel, l.unitPrice, l.qty);
     }
+    // テーブルのカートから注文する（B-043）：注文する数がカートに残っていなければ断る（注文ごと取り消す）。
+    // 同じテーブルのほかのスマホが先に同じ料理を注文した・減らしたときに、二重に注文されないように
+    if (input.sharedCart === true && o.mode === "eatin") {
+      applyTableCart(db, o.tableNo, o.lines.map((l) => ({ itemId: l.itemId, options: l.options, delta: -l.qty })), now, { fromOrder: true });
+    }
     return orderId;
   });
-  return { order: getOrderById(db, id), created: true };
+  return { order: getOrderById(db, id), created: true, sharedCart: input.sharedCart === true && o.mode === "eatin" };
 }
 
 function hydrate(db, row) {
@@ -531,6 +545,110 @@ export function settleOrders(db, orderIds, settled = true, now = new Date()) {
     for (const id of orderIds) upd.run(settled ? ts : null, ts, id);
     return orderIds.map((id) => getOrderById(db, id));
   });
+}
+
+// ---------------- テーブルのカート（B-043） ----------------
+// 同じテーブルの QR を読んだスマホ数台で、1つのカートを作る。品目は「料理＋オプションの選択」ごとに1行。
+// 変更は「数をいくつ増やす・減らすか」で受け取るので、2台が同時に足しても片方が消えない。
+// 金額はここでは決めない（注文のときに priceOrder がサーバーの値で計算する）。
+export const TABLE_CART_IDLE_MS = 90 * 60_000; // 最後の変更から90分たったカートは、次のお客様のために空にする
+
+/** 1〜テーブル数の整数ならその番号、でなければ null */
+export function tableNoOf(v) {
+  const n = typeof v === "string" && /^\d{1,3}$/.test(v) ? Number(v) : v;
+  return Number.isInteger(n) && n >= 1 && n <= SHOP.tables ? n : null;
+}
+function requireTable(v) {
+  const n = tableNoOf(v);
+  if (!n) throw new HttpError(400, "テーブル番号を選択してください", "table_required");
+  return n;
+}
+/** カートの行の比べ方をそろえる：選んだ番号がないグループは省き、グループ名の順に並べる */
+function cartOptionsKey(normalized) {
+  return JSON.stringify(Object.fromEntries(Object.keys(normalized).sort().filter((k) => normalized[k].length).map((k) => [k, normalized[k]])));
+}
+function expireTableCart(db, n, now) {
+  const last = db.prepare("SELECT MAX(updated_at) AS t FROM table_cart_lines WHERE table_no = ?").get(n)?.t;
+  if (last && now.getTime() - new Date(last).getTime() > TABLE_CART_IDLE_MS) {
+    db.prepare("DELETE FROM table_cart_lines WHERE table_no = ?").run(n);
+  }
+}
+function readTableCart(db, n) {
+  const rows = db.prepare("SELECT item_id, options, qty FROM table_cart_lines WHERE table_no = ? ORDER BY id").all(n);
+  return { tableNo: n, lines: rows.map((r) => ({ itemId: r.item_id, options: JSON.parse(r.options), qty: r.qty })) };
+}
+
+export function getTableCart(db, tableNo, now = new Date()) {
+  const n = requireTable(tableNo);
+  expireTableCart(db, n, now);
+  return readTableCart(db, n);
+}
+
+/**
+ * テーブルのカートを変える。changes: [{ itemId, options, delta }]（delta は増やす数。マイナスで減らす）。
+ * 0 以下になった行は消す。増やすときは売り切れ・季節外・必須の選択を確かめる（注文から差し引くときは確かめない）
+ */
+export function changeTableCart(db, tableNo, changes, now = new Date()) {
+  return transaction(db, () => applyTableCart(db, tableNo, changes, now));
+}
+/** カートの変更の形を確かめる（回数制限で数える前に、壊れた要求を断るため） */
+export function checkTableCartRequest(tableNo, changes) {
+  const n = requireTable(tableNo);
+  if (!Array.isArray(changes) || changes.length === 0 || changes.length > MAX_LINES) {
+    throw new HttpError(400, "カートの変更が不正です", "cart_invalid");
+  }
+  return n;
+}
+/**
+ * changeTableCart の中身（トランザクションの中で呼ぶ）。fromOrder のときは注文から差し引く：
+ * 注文する数がカートに残っていなければ 409 cart_changed（ほかのスマホが先に注文した・減らした）
+ */
+function applyTableCart(db, tableNo, changes, now, { fromOrder = false } = {}) {
+  const n = checkTableCartRequest(tableNo, changes);
+  const itemStmt = db.prepare("SELECT * FROM items WHERE id = ?");
+  const groups = getMenu(db, { all: true, now }).optionGroups;
+  const season = getSeasonInfo(db, now);
+  const ts = now.toISOString();
+  expireTableCart(db, n, now);
+  const find = db.prepare("SELECT id, qty FROM table_cart_lines WHERE table_no = ? AND item_id = ? AND options = ?");
+  for (const c of changes) {
+    if (!isPlainObject(c)) throw new HttpError(400, "カートの変更が不正です", "cart_invalid");
+    const delta = c.delta;
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_QTY) throw new HttpError(400, "数量が不正です", "cart_invalid");
+    const item = itemStmt.get(String(c.itemId));
+    if (!item) {
+      if (delta < 0) continue; // メニューから消えた料理を減らす：もう行がないので何もしない
+      throw new HttpError(400, "存在しない商品が含まれています", "cart_invalid");
+    }
+    if (delta > 0 && !fromOrder) {
+      if (item.sold_out) throw new HttpError(409, `「${item.name}」は売り切れました`, "sold_out", { itemId: item.id });
+      if (!inSeason(JSON.parse(item.seasons), season.id)) {
+        throw new HttpError(409, `「${item.name}」は現在の季節（${season.name}）には提供していません`, "out_of_season", { itemId: item.id });
+      }
+    }
+    const { normalized } = normalizeOptions(item, c.options, groups, { requireRequired: delta > 0 && !fromOrder });
+    const key = cartOptionsKey(normalized);
+    const row = find.get(n, item.id, key);
+    if (fromOrder && (row?.qty ?? 0) < -delta) {
+      throw new HttpError(409, "同じテーブルのほかのスマホで、カートが変わりました。内容を確かめてから、もう一度お送りください", "cart_changed");
+    }
+    const qty = Math.min(MAX_QTY, (row?.qty ?? 0) + delta);
+    if (row && qty <= 0) db.prepare("DELETE FROM table_cart_lines WHERE id = ?").run(row.id);
+    else if (row) db.prepare("UPDATE table_cart_lines SET qty = ?, updated_at = ? WHERE id = ?").run(qty, ts, row.id);
+    else if (qty > 0) {
+      const { count } = db.prepare("SELECT COUNT(*) AS count FROM table_cart_lines WHERE table_no = ?").get(n);
+      if (count >= MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています", "cart_full");
+      db.prepare("INSERT INTO table_cart_lines (table_no, item_id, options, qty, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(n, item.id, key, qty, ts, ts);
+    }
+  }
+  return readTableCart(db, n);
+}
+
+/** テーブルのカートを空にする（レジで会計が済んだとき。次のお客様に前の料理が残らないように） */
+export function clearTableCart(db, tableNo) {
+  const n = requireTable(tableNo);
+  return db.prepare("DELETE FROM table_cart_lines WHERE table_no = ?").run(n).changes > 0;
 }
 
 // ---------------- スタッフのログインセッション ----------------

@@ -41,6 +41,8 @@ components:
       properties:
         mode: { type: string, enum: [eatin, takeout], example: eatin }
         tableNo: { type: integer, minimum: 1, example: 3 }
+        sharedCart: { type: boolean, description: "true のとき（店内飲食）、注文した数だけテーブルのカートから差し引き、同じテーブルのスマホに知らせる（B-043）。カートに足りなければ 409 cart_changed で注文しない" }
+        device: { type: string, description: "注文した端末のID（テーブルのカートの知らせで自分を見分ける）" }
         pickupTime: { type: string, example: "できあがり次第" }
         party:
           description: 店内飲食の人数（任意。テイクアウトでは無視）。範囲外・整数でなければ 400（code party_invalid）
@@ -115,10 +117,51 @@ paths:
   /api/menu/events:
     get:
       summary: メニューの変化のリアルタイム配信（SSE）。売り切れ（type item）・受付の停止と再開（ordering）・季節（season）
-      description: Accept に text/event-stream がない要求は 406（code sse_only）ですぐ断る。届いたら /api/menu を読み直す
+      description: >-
+        Accept に text/event-stream がない要求は 406（code sse_only）ですぐ断る。届いたら /api/menu を読み直す。
+        ?table=5 を付けると、そのテーブルのカートの変化（event cart、type changed / ordered / cleared、device、orderNo）も届く（B-043）。
+        中身は送らないので、受け取ったら /api/tables/{tableNo}/cart を読み直す
+      parameters:
+        - { name: table, in: query, required: false, schema: { type: integer, minimum: 1 } }
       responses:
         "200": { description: text/event-stream }
         "406": { $ref: "#/components/responses/Error" }
+  /api/tables/{tableNo}/cart:
+    parameters:
+      - { name: tableNo, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      summary: テーブルのカート（同じテーブルのスマホ数台で共有。B-043）。最後の変更から90分たつと空になる
+      responses:
+        "200": { description: "{ tableNo, lines: [{ itemId, options, qty }] }" }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      summary: テーブルのカートの数を増やす・減らす（delta）。0 以下の行は消える。金額は注文のときにサーバーが決める
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changes]
+              properties:
+                device: { type: string, description: "変えた端末のID（16進数8〜64文字）。知らせで自分の変更を見分ける" }
+                requestId: { type: string, description: "16進数8〜64文字。同じ ID の送り直し（10分以内）は足さずに今のカートを返す" }
+                changes:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [itemId, delta]
+                    properties:
+                      itemId: { type: string, example: s1 }
+                      options: { type: object, additionalProperties: { type: array, items: { type: integer } }, example: { pastaSize: [0] } }
+                      delta: { type: integer, minimum: -99, maximum: 99, example: 1 }
+      responses:
+        "200": { description: "変えたあとのカート" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /api/orders/{publicId}:
     get:
       summary: 注文状況

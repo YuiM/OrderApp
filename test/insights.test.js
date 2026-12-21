@@ -512,3 +512,68 @@ test("人数（B-045）：app.js より先に読み込み、文言は日本語�
   const res = await fetch(s.base + "/api/calls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tableNo: 7, reason: "kids" }) });
   assert.equal(res.status, 201);
 });
+
+// ---------------- お客様：テーブルのカート（B-043） ----------------
+test("テーブルのカート（B-043）：まだ送っていない変更を重ね、2台の同時の追加が消えない", async () => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/table-cart.js", import.meta.url), "utf8"), ctx);
+  const { canonical, keyOf, diff, apply, fromServer, rebase, added, savedBase } = ctx.tableCart;
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+
+  // 選択肢の並び・重複・空のグループが違っても同じ行（サーバーの比べ方と同じ）
+  assert.deepEqual(plain(canonical({ pizzaTopping: [], pizzaSize: [1, "1"] })), { pizzaSize: [1] });
+  assert.equal(keyOf("p1", { b: [2, 1], a: [0] }), keyOf("p1", { a: [0], b: [1, 2], c: [] }));
+  assert.notEqual(keyOf("p1", { pizzaSize: [0] }), keyOf("p1", { pizzaSize: [1] }));
+
+  const carbo = { id: "s1", opts: { pastaSize: [0] }, qty: 1 };
+  const pizza = { id: "p1", opts: { pizzaSize: [1] }, qty: 2 };
+  // 増えた・減った・消えた
+  assert.deepEqual(plain(diff([carbo], [{ ...carbo, qty: 3 }, pizza])), [
+    { itemId: "s1", options: { pastaSize: [0] }, delta: 2 },
+    { itemId: "p1", options: { pizzaSize: [1] }, delta: 2 },
+  ]);
+  assert.deepEqual(plain(diff([carbo, pizza], [pizza])), [{ itemId: "s1", options: { pastaSize: [0] }, delta: -1 }]);
+  assert.deepEqual(plain(diff([carbo], [carbo])), []);
+
+  // 0 以下は消える・99 まで・新しい行は後ろ
+  assert.deepEqual(plain(apply([carbo], [{ itemId: "s1", options: { pastaSize: [0] }, delta: -5 }])), []);
+  assert.equal(apply([carbo], [{ itemId: "s1", options: { pastaSize: [0] }, delta: 500 }])[0].qty, 99);
+  assert.deepEqual(plain(apply([carbo], [{ itemId: "a2", options: {}, delta: 1 }])).map((c) => c.id), ["s1", "a2"]);
+
+  // 1台目の手元：サーバー（カルボナーラ1）に、まだ送っていない「ピッツァ2」。
+  // その間に2台目がカルボナーラを1つ足した → カルボナーラ2・ピッツァ2 になり、ピッツァはまだ送る分として残る
+  const base = fromServer([{ itemId: "s1", options: { pastaSize: [0] }, qty: 1 }]);
+  const local = [carbo, pizza];
+  const r = rebase([{ itemId: "s1", options: { pastaSize: [0] }, qty: 2 }], base, local);
+  assert.deepEqual(plain(r.cart).map((c) => [c.id, c.qty]), [["s1", 2], ["p1", 2]]);
+  assert.deepEqual(plain(r.pending), [{ itemId: "p1", options: { pizzaSize: [1] }, delta: 2 }]);
+  assert.deepEqual(plain(diff(r.base, r.cart)), plain(r.pending));
+  // 2台目が足したものだけを知らせる
+  assert.deepEqual(plain(added(local, r.cart)), [{ id: "s1", qty: 1 }]);
+  // 手元で消した行は、ほかのスマホが同じ料理を足していても、その分だけ残る
+  const r2 = rebase([{ itemId: "s1", options: { pastaSize: [0] }, qty: 3 }], base, []);
+  assert.deepEqual(plain(r2.cart).map((c) => [c.id, c.qty]), [["s1", 2]]);
+
+  // 保存した base は同じテーブルのものだけ
+  assert.equal(savedBase({ table: "5", lines: [carbo] }, "5").length, 1);
+  assert.deepEqual(plain(savedBase({ table: "4", lines: [carbo] }, "5")), []);
+  assert.deepEqual(plain(savedBase({ table: "5", lines: [{ id: 1, qty: "x" }] }, "5")), []);
+  assert.deepEqual(plain(savedBase(null, "5")), []);
+});
+
+test("テーブルのカート（B-043）：app.js より先に読み込み、文言は日本語と英語の両方", () => {
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("table-cart.js") > 0 && html.indexOf("table-cart.js") < html.indexOf("\"app.js\""));
+  const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(app, /TC\.diff\(shared\.base, state\.cart\)/, "送る変更は table-cart.js で計算する");
+  assert.match(app, /e\.code === "cart_changed"/, "先に注文されたときは確認の画面を閉じて今のカートを見せる");
+  assert.match(app, /requestId: shared\.req\.id/, "送り直しは同じ requestId");
+  assert.match(app, /e\.status === 429 \|\| e\.status >= 500/, "混雑・不調では手元のカートを消さない");
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  const ctx = { window: {} };
+  new Function("window", src)(ctx.window);
+  for (const k of ["share.note", "share.added", "share.ordered", "err.cart_invalid", "err.cart_full", "err.cart_changed"]) {
+    assert.ok(ctx.window.I18N.ja[k] && ctx.window.I18N.en[k], k);
+  }
+});
