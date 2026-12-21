@@ -95,10 +95,21 @@ CREATE TABLE IF NOT EXISTS order_lines (
   done_at      TEXT               -- キッチンがこの品目を作り終えた日時（B-009 段階2）
 );
 CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
+
+CREATE TABLE IF NOT EXISTS table_cart_lines (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT, -- 同じテーブルのスマホ数台で作るカート（B-043、v8）
+  table_no   INTEGER NOT NULL,
+  item_id    TEXT NOT NULL,
+  options    TEXT NOT NULL,                     -- JSON: {groupKey: [choiceIndex]}（空のグループは省く・キーの順）
+  qty        INTEGER NOT NULL CHECK (qty > 0),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (table_no, item_id, options)
+);
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 7;
+const DB_VERSION = 8; // v8: テーブルのカート（table_cart_lines。CREATE TABLE IF NOT EXISTS で既存の DB にも作られる）
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });

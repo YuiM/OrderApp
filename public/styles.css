@@ -268,6 +268,7 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 .opt-group { margin-top: 18px; }
 .opt.blocked { opacity: .5; cursor: not-allowed; }
 .opt.blocked .opt-al { color: var(--danger); font-weight: 700; }
+.share-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; line-height: 1.5; }
 .cart-warn { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--danger); }
 .opt-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .opt-head h3 { font-size: 15px; margin: 0; }
