@@ -450,6 +450,7 @@
       renderTabs();
       renderAllergenFilter();
       renderAll();
+      startShared(); // 「再読み込み」やオンライン復帰で初めて読めたときも、テーブルのカートを始める（始まっていれば何もしない）
       return true;
     } catch (e) {
       if (quiet && D) return false; // 定期更新の失敗は、表示中のメニューを残して静かに無視
@@ -1575,6 +1576,13 @@
     $("#searchInput").addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) e.target.blur();
     });
+    // 検索のキーボードが出ている間だけ下のバーを隠す。Android の「戻る」のように、入力欄を選んだまま閉じても戻す（B-053）
+    const vv = window.visualViewport;
+    const syncSearchKb = () => document.body.classList.toggle("search-kb",
+      !!vv && document.activeElement === $("#searchInput") && window.innerHeight - vv.height * vv.scale > 150);
+    vv?.addEventListener("resize", syncSearchKb);
+    $("#searchInput").addEventListener("focus", syncSearchKb);
+    $("#searchInput").addEventListener("blur", syncSearchKb);
     $("#langBtn").onclick = () => setLang(EN() ? "ja" : "en");
     $("#textBtn").onclick = () => { state.largeText = !state.largeText; store.set("ts_large_text", state.largeText); renderTextBtn(); };
 
@@ -1628,7 +1636,7 @@
     setHeaderH();
     history.replaceState({ view: "menu" }, "", location.pathname + location.search);
     go("menu", false);
-    loadMenu().then((ok) => { if (ok) startShared(); });
+    loadMenu();
   }
 
   init();

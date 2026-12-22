@@ -600,6 +600,8 @@ test("裏のタブは常時接続を閉じ、戻ったらつなぎ直す（B-056
   assert.match(js, /const want = document\.hidden \? \[\] : window\.orderWatch\.watchTargets\(/);
   assert.match(js, /if \(document\.hidden\) stopMenuLive\(\); else \{ startMenuLive\(\); fetchSharedCart\(\); \}\s+syncWatch\(\);/);
   assert.match(js, /addEventListener\("visibilitychange", syncLive\)/);
+  // メニューが読めたら、どの経路（再読み込み・オンライン復帰）でもテーブルのカートを始める（B-051）
+  assert.match(js, /renderAll\(\);\s+startShared\(\);[^\n]*\n\s+return true;/);
 });
 
 test("テーブルのカート（B-043）：app.js より先に読み込み、文言は日本語と英語の両方", () => {

@@ -638,4 +638,4 @@ body {
 }
 
 /* 検索の入力中はキーボードで画面が狭いので、下のバーを隠して結果を見せる（キーボードを閉じると戻る。B-053） */
-body:has(#searchInput:focus) .bottom-bar { visibility: hidden; }
+body.search-kb .bottom-bar { visibility: hidden; }
