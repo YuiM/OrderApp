@@ -657,6 +657,8 @@ test("裏のタブは常時接続を閉じ、戻ったらつなぎ直す（B-056
   assert.match(js, /keepLive\(menuLive, document\.hidden \? \[\] : \["menu"\], openMenuLive\)/);
   assert.match(js, /const want = document\.hidden \? \[\] : window\.orderWatch\.watchTargets\(/);
   assert.match(js, /addEventListener\("visibilitychange", syncLive\)/);
+  // 隠れたら閉じ、戻ったらつなぎ直してカートも読み直す（この行が欠けると B-056 が戻る）
+  assert.match(js, /syncLive = \(\) => \{\s*syncMenuLive\(\);\s*if \(!document\.hidden\) fetchSharedCart\(\);\s*syncWatch\(\);/);
   // メニューが読めたら、どの経路（再読み込み・オンライン復帰）でもテーブルのカートを始める（B-051）
   assert.match(js, /renderAll\(\);\s+startShared\(\);[^\n]*\n\s+return true;/);
 });

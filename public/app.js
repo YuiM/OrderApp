@@ -1362,7 +1362,7 @@
 
   // ---------- 画面遷移 ----------
   const TITLES = { menu: ["", ""] };
-  let keyboardUsed = false; // この画面を開いてから、文字入力のキーボードを出したか
+  let keyboardUsed = false; // 読み込んでから一度でも、文字入力のキーボードを出したか（以後は1px 動かす。見た目の差はない）
   function go(view, push = true) {
     // 前の画面のお知らせ（「カートに追加しました」など）を次の画面に持ち越さない
     const changed = view !== state.view;
