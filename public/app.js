@@ -25,7 +25,8 @@
   /** 画面の文言。{name} に vars の値を入れる */
   function t(key, vars = {}) {
     const s = window.I18N[lang]?.[key] ?? window.I18N.ja[key] ?? key;
-    return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+    // {n|dish|dishes}：n が1なら前、それ以外は後ろ（英語の単数・複数。B-059）
+    return s.replace(/\{(\w+)\|([^|{}]*)\|([^|{}]*)\}/g, (_, k, one, many) => (Number(vars[k]) === 1 ? one : many)).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
   }
   function applyStatic() {
     document.documentElement.lang = lang;
@@ -48,19 +49,8 @@
   const season = () => ({ ...D.shop.season, ...(EN() ? D.shop.season.en : {}) });
 
   // ---------- API ----------
-  async function api(path, opts = {}) {
-    // 通信の失敗は、ブラウザの英語の文（Safari の「Load failed」など）でなく、表示中の言語の文にする（B-035）
-    const failed = () => Object.assign(new Error(t("net.failed")), { status: 0 });
-    const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } }).catch(() => { throw failed(); });
-    const body = await res.json().catch(() => { if (res.ok) throw failed(); return {}; }); // 途中で切れた応答を成功と扱わない
-    if (!res.ok) {
-      const err = new Error(errorText(body, res.status));
-      err.status = res.status;
-      err.code = body.code;
-      throw err;
-    }
-    return body;
-  }
+  // 失敗の扱いは net.js（単体テスト付き）
+  const api = (path, opts) => window.net.request({ fetch: (...a) => fetch(...a), failedText: () => t("net.failed"), errorText }, path, opts);
   /** サーバーのエラーを、表示中の言語の文言にする */
   function errorText(body, status) {
     const item = body.details?.itemId ? nm(itemById[body.details.itemId]) : "";
@@ -77,17 +67,7 @@
   }
 
   // 通信が切れたときに自動で再送する（サーバーは requestId で二重注文を防ぐ）
-  async function apiWithRetry(path, opts, tries = 3) {
-    for (let i = 1; ; i++) {
-      try {
-        return await api(path, opts);
-      } catch (e) {
-        const retryable = !e.status || e.status >= 500;
-        if (!retryable || i >= tries) throw e.status ? e : Object.assign(new Error(t("net.failed")), { status: 0 });
-        await new Promise((r) => setTimeout(r, 600 * i));
-      }
-    }
-  }
+  const apiWithRetry = (path, opts) => window.net.withRetry(() => api(path, opts));
   // http（非HTTPS）のLAN接続でも使えるID生成（crypto.randomUUID はHTTPS限定のため）
   function randomId() {
     const a = new Uint8Array(16);
@@ -208,8 +188,13 @@
     return [
       ...(seasonal.length ? [{ id: "season", name: t("sec.season", { emoji: s.emoji, name: s.name }), items: seasonal }] : []),
       ...(reco.length ? [{ id: "recommend", name: t("sec.recommend"), items: reco, carousel: true }] : []),
-      ...D.categories.map((c) => ({ id: c.id, name: catName(c), items: items.filter((i) => i.cat === c.id) })),
-    ].filter((sec) => sec.items.length > 0);
+      // 季節限定は上にまとめて出すので、ここでは繰り返さず、件数と上へのリンクだけを出す（B-006）
+      ...D.categories.map((c) => {
+        const all = items.filter((i) => i.cat === c.id);
+        const own = all.filter((i) => !isSeasonal(i));
+        return { id: c.id, name: catName(c), items: own, seasonal: all.length - own.length };
+      }),
+    ].filter((sec) => sec.items.length > 0 || sec.seasonal > 0);
   }
 
   // ---------- アレルギーの絞り込み ----------
@@ -406,7 +391,8 @@
           </div></section>`
       : `<section class="cat-section" id="cat-${sec.id}">
           <h2 class="cat-heading">${esc(sec.name)}</h2>
-          <div class="menu-grid">${sec.items.map(itemCard).join("")}</div></section>`).join("");
+          <div class="menu-grid">${sec.items.map(itemCard).join("")}</div>
+          ${sec.seasonal ? `<button class="season-more" data-cat="season">${esc(t("sec.seasonMore", { emoji: s.emoji, name: s.name, cat: sec.name, n: sec.seasonal }))} <span aria-hidden="true">↑</span></button>` : ""}</section>`).join("");
     observeSections();
   }
 
@@ -486,13 +472,14 @@
   function refreshIfPending() { if (menuPending) refreshMenu(); }
   // 常時つなぐ接続は、画面が見えている間だけ開く。HTTP/1.1 ではブラウザが同じ相手に同時に張れる接続は6本までで、
   // QR を何度か読んで残った裏のタブが握り続けると、新しく開いた画面が真っ白のまま止まる（B-056）
-  let menuLive = null;
-  function stopMenuLive() { menuLive?.close(); menuLive = null; }
-  function startMenuLive() {
+  const menuLive = new Map();
+  function syncMenuLive() {
     if (!("EventSource" in window)) return; // 古いブラウザは1分ごとの読み直しだけ
-    if (document.hidden || (menuLive && menuLive.readyState !== EventSource.CLOSED)) return;
+    window.net.keepLive(menuLive, document.hidden ? [] : ["menu"], openMenuLive);
+  }
+  function openMenuLive() {
     const table = qrTable();
-    const live = menuLive = new EventSource("/api/menu/events" + (table ? `?table=${encodeURIComponent(table)}` : ""));
+    const live = new EventSource("/api/menu/events" + (table ? `?table=${encodeURIComponent(table)}` : ""));
     // 同じテーブルのほかのスマホがカートを変えた（B-043）。つなぎ直したときは、切れている間の変化を読み直す
     live.addEventListener("cart", (ev) => { try { onRemoteCart(JSON.parse(ev.data)); } catch { /* 壊れた知らせは無視 */ } });
     live.addEventListener("open", () => fetchSharedCart());
@@ -508,6 +495,7 @@
       // 大勢のお客様が同時に読み直さないよう、少しずらす
       setTimeout(refreshMenu, Math.floor(Math.random() * 800));
     });
+    return live;
   }
 
   const tableFromUrl = () => params.get("table") || "";
@@ -801,6 +789,9 @@
     if (shared.table) $("#cartShareNote").textContent = t("share.note", { n: shared.table });
     $("#orderForm").hidden = empty;
     $("#summaryCard").hidden = empty;
+    // ご要望の例は、持ち帰りでは「取り皿」ではなく持ち帰りで頼むことにする（B-061）
+    $("#noteInput").dataset.i18nPh = state.mode === "takeout" ? "form.notePhTakeout" : "form.notePh";
+    $("#noteInput").placeholder = t($("#noteInput").dataset.i18nPh);
     $("#cartList").innerHTML = state.cart.map((c, idx) => {
       const item = itemById[c.id];
       const label = optionLabel(item, c.opts);
@@ -1079,17 +1070,13 @@
     const current = state.view === "done" ? state.current : null;
     // 裏のタブでは見守りの接続も閉じる（B-056）。戻ったときに、つないだ時点の状況がすぐ届く
     const want = document.hidden ? [] : window.orderWatch.watchTargets(state.history, Date.now(), current, seenReady);
-    for (const [id, src] of watchers) if (!want.includes(id)) { src.close(); watchers.delete(id); }
-    for (const id of "EventSource" in window ? want : []) {
-      const old = watchers.get(id);
-      if (old && old.readyState !== EventSource.CLOSED) continue;
-      old?.close();
+    window.net.keepLive(watchers, "EventSource" in window ? want : [], (id) => {
       const src = new EventSource(`/api/orders/${id}/events`);
       src.addEventListener("status", (ev) => onStatus(JSON.parse(ev.data)));
       src.onopen = () => { if (viewingOrder(id)) setDoneLive(true); };
       src.onerror = () => { if (viewingOrder(id)) setDoneLive(false); };
-      watchers.set(id, src);
-    }
+      return src;
+    });
     if (current && watchers.get(current.publicId)?.readyState === EventSource.OPEN) setDoneLive(true);
     renderWatch();
   }
@@ -1375,6 +1362,7 @@
 
   // ---------- 画面遷移 ----------
   const TITLES = { menu: ["", ""] };
+  let keyboardUsed = false; // この画面を開いてから、文字入力のキーボードを出したか
   function go(view, push = true) {
     // 前の画面のお知らせ（「カートに追加しました」など）を次の画面に持ち越さない
     const changed = view !== state.view;
@@ -1388,7 +1376,8 @@
     $("#backBtn").hidden = view === "menu";
     $("#historyBtn").hidden = view !== "menu";
     if (push && history.state?.view !== view) history.pushState({ view }, "", location.pathname + location.search);
-    window.scrollTo(0, 0);
+    // iPhone の Safari は、キーボードを使ったあとの「0 へ」だけを画面に反映せず、上端が隠れたまま開く（B-057）。1px なら効く
+    window.scrollTo(0, keyboardUsed ? 1 : 0);
     renderAll();
     // 画面が変わったら、読み上げの位置を新しい画面の見出しに移す（押したボタンが隠れて位置を見失わないように）。B-018
     if (changed) $("#headerTitle").focus({ preventScroll: true });
@@ -1578,8 +1567,11 @@
     });
     // 検索のキーボードが出ている間だけ下のバーを隠す。Android の「戻る」のように、入力欄を選んだまま閉じても戻す（B-053）
     const vv = window.visualViewport;
-    const syncSearchKb = () => document.body.classList.toggle("search-kb",
-      !!vv && document.activeElement === $("#searchInput") && window.innerHeight - vv.height * vv.scale > 150);
+    const syncSearchKb = () => {
+      const open = !!vv && window.innerHeight - vv.height * vv.scale > 150;
+      if (open) keyboardUsed = true;
+      document.body.classList.toggle("search-kb", open && document.activeElement === $("#searchInput"));
+    };
     vv?.addEventListener("resize", syncSearchKb);
     $("#searchInput").addEventListener("focus", syncSearchKb);
     $("#searchInput").addEventListener("blur", syncSearchKb);
@@ -1597,12 +1589,13 @@
     document.addEventListener("visibilitychange", refresh);
     // 画面が隠れたら常時接続を閉じ、戻ったらつなぎ直す（つないだ時点の状況がすぐ届く）。B-041・B-056
     const syncLive = () => {
-      if (document.hidden) stopMenuLive(); else { startMenuLive(); fetchSharedCart(); }
+      syncMenuLive();
+      if (!document.hidden) fetchSharedCart();
       syncWatch();
     };
     document.addEventListener("visibilitychange", syncLive);
     window.addEventListener("pageshow", (e) => { if (e.persisted) syncLive(); }); // 「戻る」で復元された画面
-    startMenuLive();
+    syncMenuLive();
     // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
     let ticks = 0;
     setInterval(() => { ticks++; renderCallBtn(); if (ticks % 4 === 0) syncWatch(); if ((D && !D.shop.ordering.open) || ticks % 4 === 0) refresh(); }, 15_000);
