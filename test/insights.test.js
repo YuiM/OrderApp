@@ -61,6 +61,9 @@ test("写真生成のプロンプトは英語の料理名から作り、文字�
   assert.match(p, /Margherita/);
   assert.match(p, /No text, no logos/);
   assert.match(promptFor(ITEMS.find((i) => i.id === "w3")), /glass/);
+  // アレルギー表示で「使っていない」食材を写さない（B-055）
+  assert.match(promptFor(ITEMS.find((i) => i.id === "wi1")), /No cheese, cream or butter.*No bread or pasta/);
+  assert.doesNotMatch(p, /No cheese/);
 });
 
 // ---------------- 英語対応 ----------------
@@ -198,18 +201,20 @@ test("「卵なし」「egg free」「no dairy」「gluten」は、その食材�
   vm.runInNewContext(fs.readFileSync(new URL("../public/allergy-search.js", import.meta.url), "utf8"), ctx);
   const known = ["卵", "乳", "小麦", "えび", "かに", "くるみ", "そば", "落花生"];
   const q = (s) => JSON.parse(JSON.stringify(ctx.allergyQuery(s, known)));
-  const free = (s, list) => assert.deepEqual(q(s), { mode: "free", allergens: list }, s);
+  const free = (s, list, cautions) => assert.deepEqual(q(s), { mode: "free", allergens: list, ...(cautions ? { cautions } : {}) }, s);
   free("卵なし", ["卵"]);
   free("タマゴ抜き", ["卵"]);
   free("乳製品不使用", ["乳"]);
   free("卵と乳なし", ["卵", "乳"]);
   free("卵、乳を使っていない", ["卵", "乳"]);
   free("小麦アレルギー", ["小麦"]);
-  free("ナッツが食べられない", ["くるみ", "落花生"]);
+  free("ナッツが食べられない", ["くるみ", "落花生"], ["nuts"]);
   free("egg free", ["卵"]);
   free("Egg-Free", ["卵"]);
-  free("glutenfree", ["小麦"]);
-  free("gluten", ["小麦"]);
+  free("glutenfree", ["小麦"], ["gluten"]);
+  free("gluten", ["小麦"], ["gluten"]);
+  free("nut free", ["くるみ", "落花生"], ["nuts"]);
+  free("wheat free", ["小麦"]);
   free("no dairy", ["乳"]);
   free("non-dairy", ["乳"]);
   free("without eggs and milk", ["卵", "乳"]);
@@ -225,6 +230,23 @@ test("「卵なし」「egg free」「no dairy」「gluten」は、その食材�
   for (const s of ["カルボナーラ", "non-alcoholic", "ノンアル", "なし", "free", "トマト", "pizza no onion", "梨", ""]) {
     assert.equal(ctx.allergyQuery(s, known), null, s);
   }
+});
+
+test("「gluten」「nut free」では、8品目の表示にない大麦のビールやピスタチオの料理を外す（B-050）", async () => {
+  const vm = await import("node:vm");
+  const { EN } = await import("../server/content-en.js");
+  const { OPTION_GROUPS } = await import("../server/seed.js");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/allergy-search.js", import.meta.url), "utf8"), ctx);
+  const texts = (i) => [i.name, i.desc, ...EN.items[i.id], ...i.options.flatMap((g) => OPTION_GROUPS[g].choices.map((c) => c.name))];
+  const hidden = (c) => ITEMS.filter((i) => ctx.allergyCautionHit(c, texts(i))).map((i) => i.id);
+  assert.deepEqual(hidden("gluten"), ["w4"], "ビールだけ（ほかの飲み物や料理は外さない）");
+  const nuts = hidden("nuts");
+  for (const id of ["d3", "s4", "au4", "au6"]) assert.ok(nuts.includes(id), `${id} を外す`);
+  for (const id of ["p1", "s1", "d1", "wi1", "w4"]) assert.ok(!nuts.includes(id), `${id} は外さない`);
+  assert.equal(ctx.allergyCautionHit("unknown", ["ビール"]), false);
+  const i18n = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  for (const k of ["asearch.caution.gluten", "asearch.caution.nuts", "share.notCarried", "cart.removeItem"]) assert.equal(i18n.split(`"${k}"`).length - 1, 2, `${k} は日本語と英語`);
 });
 
 test("お客様画面はアレルギー検索を app.js より先に読み込み、結果の文字を esc() に通す", async (t) => {
@@ -518,7 +540,7 @@ test("テーブルのカート（B-043）：まだ送っていない変更を重
   const vm = await import("node:vm");
   const ctx = {};
   vm.runInNewContext(fs.readFileSync(new URL("../public/table-cart.js", import.meta.url), "utf8"), ctx);
-  const { canonical, keyOf, diff, apply, fromServer, rebase, added, savedBase } = ctx.tableCart;
+  const { canonical, keyOf, diff, apply, fromServer, rebase, added, savedBase, carryOver } = ctx.tableCart;
   const plain = (v) => JSON.parse(JSON.stringify(v));
 
   // 選択肢の並び・重複・空のグループが違っても同じ行（サーバーの比べ方と同じ）
@@ -560,6 +582,24 @@ test("テーブルのカート（B-043）：まだ送っていない変更を重
   assert.deepEqual(plain(savedBase({ table: "4", lines: [carbo] }, "5")), []);
   assert.deepEqual(plain(savedBase({ table: "5", lines: [{ id: 1, qty: "x" }] }, "5")), []);
   assert.deepEqual(plain(savedBase(null, "5")), []);
+
+  // 別のテーブルの QR を開いた：前のテーブルに届いている分は持っていかず、まだ送っていない分だけ残す（B-051）
+  const over = (saved, table, cart) => { const o = carryOver(saved, table, cart); return [plain(o.cart).map((c) => [c.id, c.qty]), o.dropped]; };
+  assert.deepEqual(over({ table: "4", lines: [carbo] }, "5", [carbo]), [[], true]);
+  assert.deepEqual(over({ table: "4", lines: [carbo] }, "5", [{ ...carbo, qty: 3 }, pizza]), [[["s1", 2], ["p1", 2]], true]);
+  assert.deepEqual(over({ table: "4", lines: [carbo] }, "5", []), [[], false]);
+  assert.deepEqual(over({ table: "5", lines: [carbo] }, "5", [carbo]), [[["s1", 1]], false]);
+  assert.deepEqual(over(null, "5", [carbo]), [[["s1", 1]], false]);
+});
+
+test("裏のタブは常時接続を閉じ、戻ったらつなぎ直す（B-056：接続6本の上限で新しい画面が真っ白になる）", () => {
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  // 常時接続を開くのは、メニューの知らせと注文の見守りの2か所だけ。どちらも画面が隠れている間は開かない
+  assert.equal(js.split("new EventSource(").length - 1, 2);
+  assert.match(js, /if \(document\.hidden \|\| \(menuLive && /);
+  assert.match(js, /const want = document\.hidden \? \[\] : window\.orderWatch\.watchTargets\(/);
+  assert.match(js, /if \(document\.hidden\) stopMenuLive\(\); else \{ startMenuLive\(\); fetchSharedCart\(\); \}\s+syncWatch\(\);/);
+  assert.match(js, /addEventListener\("visibilitychange", syncLive\)/);
 });
 
 test("テーブルのカート（B-043）：app.js より先に読み込み、文言は日本語と英語の両方", () => {

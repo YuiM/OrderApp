@@ -622,3 +622,20 @@ body {
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 /* 画面が変わったときに見出しへ読み上げの位置を移す。見た目の枠は出さない */
 #headerTitle:focus { outline: none; }
+
+/* アレルギー検索の注意（8品目の表示だけでは確かめきれないとき。B-050） */
+.asearch-caution { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--primary-soft); color: var(--text); font-size: 14px; font-weight: 700; line-height: 1.5; }
+
+/* スマホの横向き：見出しを固定せず、できあがりの帯とカートのボタンを横に並べて、中身が見える高さを残す（B-054） */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  .app-header { position: relative; }
+  .category-tabs { top: 0; }
+  .cat-section { scroll-margin-top: 64px; }
+  .bottom-bar { display: flex; gap: 8px; align-items: stretch; padding-top: 6px; }
+  .bottom-bar > * { flex: 1 1 0; min-width: 0; margin: 0; }
+  .order-watch .ow-sub { display: none; }
+  body.has-watch .view { padding-bottom: calc(100px + var(--safe-b)); }
+}
+
+/* 検索の入力中はキーボードで画面が狭いので、下のバーを隠して結果を見せる（キーボードを閉じると戻る。B-053） */
+body:has(#searchInput:focus) .bottom-bar { visibility: hidden; }

@@ -33,13 +33,27 @@
   // それだけで「避けたい」と分かる言葉（「gluten」「lactose」で探す人は、ほぼ含まない料理を探している）
   const AVOID_BY_ITSELF = new Set(["ぐるてん", "gluten", "lactose"].map(norm));
 
+  // 特定原材料8品目だけでは確かめきれない言葉（B-050）。小麦以外のグルテン（大麦・ライ麦）、くるみ・落花生以外のナッツ
+  const CAUTION = new Map([
+    ...["ぐるてん", "gluten"].map((w) => [norm(w), "gluten"]),
+    ...["なっつ", "なっつ類", "木の実", "nut", "nuts", "treenut", "treenuts"].map((w) => [norm(w), "nuts"]),
+  ]);
+  // 名前・説明・選択肢から、その食材を使うと分かるもの（グルテン：大麦のビール、ナッツ：ピスタチオ・松の実など）
+  const CAUTION_FOODS = {
+    gluten: /ビール|大麦|ライ麦|\b(beers?|lagers?|ales?|barley|rye|malt)\b/i,
+    nuts: /ナッツ|ピスタチオ|アーモンド|松の実|カシュー|ペカン|マカダミア|栗|マロン|ジェノベーゼ|\b(pistachios?|almonds?|hazelnuts?|pine nuts?|cashews?|pecans?|macadamias?|chestnuts?|nuts?|pesto|genovese)\b/i,
+  };
+  /** 8品目の表示では「使っていない」でも、caution の食材を使うと分かる料理か。texts：名前・説明・選択肢の名前 */
+  const cautionHit = (caution, texts) => !!CAUTION_FOODS[caution] && (texts || []).some((x) => CAUTION_FOODS[caution].test(String(x ?? "").normalize("NFKC")));
+
   // 「避けたい」の言い方（日本語は語のうしろ、英語は前かうしろ）
   const AVOID_JA = /(を?使っていない|を?使ってない|を?つかっていない|を?つかってない|が?入っていない|が?入ってない|が?はいっていない|が?はいってない|不使用|除去|抜き|ぬき|無し|なし|ふりー|あれるぎー|が?だめ|が?ダメ|が?苦手|が?にがて|が?食べられない|が?たべられない)/g;
   const AVOID_EN = /\b(free|no|non|without|allergy|allergies|allergic|intolerance|intolerant|avoid)\b/g;
   const ALLERGY_ONLY = new Set(["あれるぎー", "allergy", "allergies", "allergen", "allergens", "allergic", "あれるぎー対応", "食物あれるぎー"].map(norm));
 
   // query: お客様が入れた検索語、known: 店の特定原材料（D.allergens）
-  // 戻り値: null（ふつうの検索）／{ help: true }（「アレルギー」だけ）／{ mode: "free" | "contains", allergens: [...] }
+  // 戻り値: null（ふつうの検索）／{ help: true }（「アレルギー」だけ）／{ mode: "free" | "contains", allergens: [...], cautions? }
+  // cautions（"gluten"・"nuts"）は、8品目の表示だけでは確かめきれないとき（避けたいときだけ）
   function allergyQuery(query, known) {
     const q = norm(query).trim();
     if (!q) return null;
@@ -55,16 +69,19 @@
     const tokens = rest.split(/[\s,、・/&+＋と や]+/).filter(Boolean);
     if (!tokens.length) return null;
     const found = [];
+    const cautions = new Set();
     for (const tok of tokens) {
       const as = LOOKUP.get(tok) || LOOKUP.get(tok.replace(/s$/, ""));
       if (!as) return null; // アレルギー以外の言葉が混じっていたら、ふつうの検索にまかせる
       if (AVOID_BY_ITSELF.has(tok)) avoid = true;
+      if (CAUTION.has(tok)) cautions.add(CAUTION.get(tok));
       for (const a of as) if (!found.includes(a)) found.push(a);
     }
     const allergens = known ? found.filter((a) => known.includes(a)) : found;
     if (!allergens.length) return null;
-    return { mode: avoid ? "free" : "contains", allergens };
+    return { mode: avoid ? "free" : "contains", allergens, ...(avoid && cautions.size ? { cautions: [...cautions] } : {}) };
   }
 
   root.allergyQuery = allergyQuery;
+  root.allergyCautionHit = cautionHit;
 })(globalThis);

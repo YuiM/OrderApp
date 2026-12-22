@@ -122,7 +122,7 @@ Professional restaurant menu photograph of "Arrabbiata" — Penne in a garlicky,
 ### m1 タリアータ（牛ステーキ）
 
 ```text
-Professional restaurant menu photograph of "Tagliata (Beef Steak)" — Grilled Japanese beef rump with arugula and balsamic. Served on a warm white ceramic plate, at a cozy Italian trattoria. Single serving, centered, 45-degree angle, soft natural window light, shallow depth of field, on a rustic warm wooden table, appetizing and realistic, true-to-life portion size. No text, no logos, no watermark, no people, no hands, no cutlery clutter. Landscape 4:3 aspect ratio, photorealistic.
+Professional restaurant menu photograph of "Tagliata (Beef Steak)" — Grilled Japanese beef rump with arugula and balsamic. Served on a warm white ceramic plate, at a cozy Italian trattoria. Single serving, centered, 45-degree angle, soft natural window light, shallow depth of field, on a rustic warm wooden table, appetizing and realistic, true-to-life portion size. No cheese, cream or butter anywhere in the picture. No bread or pasta anywhere in the picture. No text, no logos, no watermark, no people, no hands, no cutlery clutter. Landscape 4:3 aspect ratio, photorealistic.
 ```
 
 ### m2 鮮魚のアクアパッツァ
@@ -320,7 +320,7 @@ Professional restaurant menu photograph of "Novello (New Wine)" — Fresh red wi
 ### wi1 具だくさんミネストローネ
 
 ```text
-Professional restaurant menu photograph of "Hearty Minestrone" — Winter vegetables and beans, slowly simmered. Served on a white ceramic plate, at a cozy Italian trattoria. Single serving, centered, 45-degree angle, soft natural window light, shallow depth of field, on a rustic warm wooden table, appetizing and realistic, true-to-life portion size. No text, no logos, no watermark, no people, no hands, no cutlery clutter. Landscape 4:3 aspect ratio, photorealistic.
+Professional restaurant menu photograph of "Hearty Minestrone" — Winter vegetables and beans, slowly simmered. Served on a white ceramic plate, at a cozy Italian trattoria. Single serving, centered, 45-degree angle, soft natural window light, shallow depth of field, on a rustic warm wooden table, appetizing and realistic, true-to-life portion size. No cheese, cream or butter anywhere in the picture. No bread or pasta anywhere in the picture. No text, no logos, no watermark, no people, no hands, no cutlery clutter. Landscape 4:3 aspect ratio, photorealistic.
 ```
 
 ### wi2 牡蠣とほうれん草のピッツァ

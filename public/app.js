@@ -49,8 +49,10 @@
 
   // ---------- API ----------
   async function api(path, opts = {}) {
-    const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } });
-    const body = await res.json().catch(() => ({}));
+    // 通信の失敗は、ブラウザの英語の文（Safari の「Load failed」など）でなく、表示中の言語の文にする（B-035）
+    const failed = () => Object.assign(new Error(t("net.failed")), { status: 0 });
+    const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } }).catch(() => { throw failed(); });
+    const body = await res.json().catch(() => { if (res.ok) throw failed(); return {}; }); // 途中で切れた応答を成功と扱わない
     if (!res.ok) {
       const err = new Error(errorText(body, res.status));
       err.status = res.status;
@@ -331,13 +333,18 @@
   const alList = (as) => as.map(alName).join(EN() ? ", " : "・");
   // トッピングなどの選択肢に含まれるか（料理そのものには使っていなくても、選ぶと入る）
   const optionHas = (item, as) => item.options.some((g) => D.optionGroups[g].choices.some((c) => c.allergens?.some((a) => as.includes(a))));
-  function allergyFreeResult(as) {
-    const hits = visibleItems().filter((i) => !i.allergens?.some((a) => as.includes(a)));
+  // 8品目の表示では分からないが、名前・説明・選択肢から避けたほうがよいと分かる料理（グルテンのビール、ナッツのピスタチオなど。B-050）
+  const cautionTexts = (i) => [i.name, i.desc, i.en?.name, i.en?.desc,
+    ...i.options.flatMap((g) => [...D.optionGroups[g].choices.map((c) => c.name), ...(D.optionGroups[g].en?.choices || [])])];
+  function allergyFreeResult(as, cautions = []) {
+    const hits = visibleItems().filter((i) => !i.allergens?.some((a) => as.includes(a))
+      && !cautions.some((c) => window.allergyCautionHit(c, cautionTexts(i))));
     const already = as.every((a) => state.excludeAllergens.includes(a));
     const anyOpt = hits.some((i) => optionHas(i, as));
     return `<section class="asearch" aria-labelledby="asearchHead">
         <h2 class="cat-heading" id="asearchHead">${esc(t("asearch.free", { list: alList(as), n: hits.length }))}</h2>
         <div class="asearch-box">
+          ${cautions.map((c) => `<p class="asearch-caution">${esc(t(`asearch.caution.${c}`))}</p>`).join("")}
           ${already
             ? `<p class="asearch-on">${esc(t("asearch.already", { list: alList(as) }))}</p>`
             : `<button class="asearch-btn" data-aexclude="${esc(as.join(","))}">${esc(t("asearch.always", { list: alList(as) }))}</button>`}
@@ -370,7 +377,7 @@
       // 「卵なし」「egg free」のようにアレルギーの言葉で探したら、その食材を使っていない料理を出す（B-037）
       const aq = window.allergyQuery?.(state.query, D.allergens);
       if (aq?.help) { list.innerHTML = allergyHelp(); return; }
-      if (aq?.mode === "free") { list.innerHTML = allergyFreeResult(aq.allergens); return; }
+      if (aq?.mode === "free") { list.innerHTML = allergyFreeResult(aq.allergens, aq.cautions); return; }
       const hits = visibleItems().filter((i) => matchesQuery(i, q)
         || (aq?.mode === "contains" && i.allergens?.some((a) => aq.allergens.includes(a))));
       list.innerHTML = hits.length
@@ -423,7 +430,8 @@
   /** メニューを再取得する。売り切れでカートから外した商品の名前は state.dropped に残す */
   async function loadMenu({ quiet = false, dropToast = true } = {}) {
     try {
-      const fresh = await api("/api/menu");
+      // 開いた直後の一瞬の通信切れでは、エラーを出す前に自動で読み直す（B-035）
+      const fresh = await (quiet ? api("/api/menu") : apiWithRetry("/api/menu"));
       const json = JSON.stringify(fresh);
       if (quiet && json === lastMenuJson) return true; // 変化なし：画面はそのまま
       lastMenuJson = json;
@@ -475,10 +483,15 @@
     });
   }
   function refreshIfPending() { if (menuPending) refreshMenu(); }
+  // 常時つなぐ接続は、画面が見えている間だけ開く。HTTP/1.1 ではブラウザが同じ相手に同時に張れる接続は6本までで、
+  // QR を何度か読んで残った裏のタブが握り続けると、新しく開いた画面が真っ白のまま止まる（B-056）
+  let menuLive = null;
+  function stopMenuLive() { menuLive?.close(); menuLive = null; }
   function startMenuLive() {
     if (!("EventSource" in window)) return; // 古いブラウザは1分ごとの読み直しだけ
+    if (document.hidden || (menuLive && menuLive.readyState !== EventSource.CLOSED)) return;
     const table = qrTable();
-    const live = new EventSource("/api/menu/events" + (table ? `?table=${encodeURIComponent(table)}` : ""));
+    const live = menuLive = new EventSource("/api/menu/events" + (table ? `?table=${encodeURIComponent(table)}` : ""));
     // 同じテーブルのほかのスマホがカートを変えた（B-043）。つなぎ直したときは、切れている間の変化を読み直す
     live.addEventListener("cart", (ev) => { try { onRemoteCart(JSON.parse(ev.data)); } catch { /* 壊れた知らせは無視 */ } });
     live.addEventListener("open", () => fetchSharedCart());
@@ -798,7 +811,7 @@
           <div class="item-name">${esc(nm(item))}</div>
           ${label ? `<div class="cart-opts">${esc(label)}</div>` : ""}
           ${warn.length ? `<div class="cart-warn" role="note">${esc(t("cart.allergenWarn", { list: warn.map(alName).join(EN() ? ", " : "・") }))}</div>` : ""}
-          <button class="remove-btn" data-remove="${idx}" style="align-self:flex-start">${esc(t("cart.remove"))}</button>
+          <button class="remove-btn" data-remove="${idx}" aria-label="${esc(t("cart.removeItem", { name: nm(item) }))}" style="align-self:flex-start">${esc(t("cart.remove"))}</button>
           <div class="cart-row">
             <span class="price">${yen(lineTotal(c))}</span>
             <div class="qty">
@@ -1017,7 +1030,17 @@
     const table = qrTable();
     if (!table || shared.table === table) return;
     shared.table = table;
-    shared.base = TC.savedBase(store.get("ts_cart_base", null), table);
+    const saved = store.get("ts_cart_base", null);
+    shared.base = TC.savedBase(saved, table);
+    // 前に別のテーブルで共有していた分は、そのテーブルのもの。このテーブルのカートには入れない（B-051）
+    const kept = TC.carryOver(saved, table, state.cart);
+    if (kept.dropped) {
+      state.cart = kept.cart;
+      store.set("ts_cart", state.cart);
+      saveBase(); // 次に開いたときに、もう一度引かないように
+      renderAll();
+      toast(t("share.notCarried", { n: table }));
+    }
     fetchSharedCart();
   }
   function onRemoteCart(data) {
@@ -1039,7 +1062,13 @@
   // 注文状況の画面を離れても（メニューで追加を探す・カートを見る）、調理中の注文を見守り、
   // できあがったら下の帯・振動・読み上げで知らせる。どれを見守るかは order-watch.js
   const watchers = new Map(); // publicId → EventSource
-  const seenReady = []; // できあがりのあとに注文状況の画面で見た注文（帯から外す）
+  // できあがりのあとに注文状況の画面で見た注文（帯から外す）。読み込み直しても、見た帯がまた出ないように端末に残す（B-052）
+  const seenReady = [].concat(store.get("ts_seen_ready", []) || []).filter((x) => typeof x === "string");
+  const markSeen = (id) => {
+    if (seenReady.includes(id)) return;
+    seenReady.push(id);
+    store.set("ts_seen_ready", seenReady.slice(-30));
+  };
   const viewingOrder = (id) => state.view === "done" && state.current?.publicId === id;
   const setDoneLive = (open) => {
     if (open) $("#doneLive").innerHTML = `<span class="live-dot"></span>${esc(t("done.live"))}`;
@@ -1047,7 +1076,8 @@
   };
   function syncWatch() {
     const current = state.view === "done" ? state.current : null;
-    const want = window.orderWatch.watchTargets(state.history, Date.now(), current, seenReady);
+    // 裏のタブでは見守りの接続も閉じる（B-056）。戻ったときに、つないだ時点の状況がすぐ届く
+    const want = document.hidden ? [] : window.orderWatch.watchTargets(state.history, Date.now(), current, seenReady);
     for (const [id, src] of watchers) if (!want.includes(id)) { src.close(); watchers.delete(id); }
     for (const id of "EventSource" in window ? want : []) {
       const old = watchers.get(id);
@@ -1081,7 +1111,7 @@
       // 別の画面にいるときは、すぐ消えるお知らせでなく下の帯に残し、読み上げでも知らせる
       else announce(t("watch.readyA11y", { no: pad(o.orderNo), msg: t(o.mode === "eatin" ? "done.readyEatin" : "done.readyTakeout") }));
     }
-    if (viewing && o.status === "ready" && !seenReady.includes(o.publicId)) seenReady.push(o.publicId);
+    if (viewing && o.status === "ready") markSeen(o.publicId);
     if (state.view === "history") renderHistory();
     syncWatch();
   }
@@ -1108,7 +1138,7 @@
 
   function openOrder(order, push = true) {
     state.current = order;
-    if (order?.status === "ready" && !seenReady.includes(order.publicId)) seenReady.push(order.publicId);
+    if (order?.status === "ready") markSeen(order.publicId);
     renderOrder();
     if (isFinished(order)) $("#doneLive").textContent = "";
     go("done", push);
@@ -1541,6 +1571,10 @@
     $("#callBtn").onclick = openCall;
     $("#tableSelect").addEventListener("change", renderCallBtn);
     $("#searchInput").addEventListener("input", (e) => { state.query = e.target.value; renderMenu(); });
+    // 改行（検索）キーでキーボードを閉じ、結果を見えるようにする。日本語の変換を確定する改行では閉じない（B-053）
+    $("#searchInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) e.target.blur();
+    });
     $("#langBtn").onclick = () => setLang(EN() ? "ja" : "en");
     $("#textBtn").onclick = () => { state.largeText = !state.largeText; store.set("ts_large_text", state.largeText); renderTextBtn(); };
 
@@ -1553,8 +1587,13 @@
     // スリープ復帰時と1分ごとに、売り切れ・受付状況・混雑を最新化（変化があったときだけ再描画）
     const refresh = refreshMenu;
     document.addEventListener("visibilitychange", refresh);
-    // 画面に戻ったら、切れていた見守りの接続をつなぎ直す（つないだ時点の状況がすぐ届く）。B-041
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { syncWatch(); fetchSharedCart(); } });
+    // 画面が隠れたら常時接続を閉じ、戻ったらつなぎ直す（つないだ時点の状況がすぐ届く）。B-041・B-056
+    const syncLive = () => {
+      if (document.hidden) stopMenuLive(); else { startMenuLive(); fetchSharedCart(); }
+      syncWatch();
+    };
+    document.addEventListener("visibilitychange", syncLive);
+    window.addEventListener("pageshow", (e) => { if (e.persisted) syncLive(); }); // 「戻る」で復元された画面
     startMenuLive();
     // 受付停止中は15秒ごと（再開をすぐ反映）、通常は1分ごと
     let ticks = 0;
