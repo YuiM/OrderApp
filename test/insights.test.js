@@ -694,33 +694,33 @@ test("テーブルのカート（B-043）：app.js より先に読み込み、�
 });
 
 // ---------------- お客様：「戻る」（nav.js。B-066） ----------------
-// ブラウザの履歴のまねと、app.js の popstate と同じ動き（閉じる・もう1つ戻る・移る）をする小さな画面
-async function loadApp() {
+// ブラウザの履歴のまね。前に別のページがあるタブ（outside）かどうかで、先頭から戻ったときの動きが違う：
+// 端末の「戻る」はどちらでもページを離れるが、history.back() は前のページがなければ何も起きない
+async function loadApp({ outside = false } = {}) {
   const vm = await import("node:vm");
   const ctx = {};
   vm.runInNewContext(fs.readFileSync(new URL("../public/nav.js", import.meta.url), "utf8"), ctx);
   const app = { view: "menu", sheet: false, left: false };
-  const list = [{ view: "menu" }];
-  let i = 0;
-  const step = (d) => {
-    if (!list[i + d]) { if (d < 0) app.left = true; return; }
-    i += d;
-    const { action, to } = trail.pop(list[i], { view: app.view, isOpen: app.sheet });
-    app.sheet = false;
-    if (action === "skip") step(-1);
-    if (action === "go") app.view = to;
+  const list = [null];
+  let i = 0, trail;
+  const jump = (to) => {
+    i = to;
+    trail.pop(list[i], { view: app.view, isOpen: app.sheet, close: () => { app.sheet = false; }, go: (v) => { app.view = v; } });
   };
   const history = {
     get state() { return list[i]; },
     pushState(s) { list.splice(++i, list.length, s); },
     replaceState(s) { list[i] = s; },
+    back() { if (i > 0) jump(i - 1); else if (outside) app.left = true; },
   };
-  const trail = ctx.nav.create(history, () => "/");
+  const load = () => { trail = ctx.nav.create(history, () => "/"); app.view = "menu"; app.sheet = false; trail.start("menu"); };
+  load();
   return Object.assign(app, {
     open() { app.sheet = true; trail.open(app.view); },
     close() { app.sheet = false; }, // ×・カートに追加・注文する
     go(v) { app.view = v; trail.move(v); },
-    back: () => step(-1), forward: () => step(1), size: () => list.length,
+    back() { if (i > 0) jump(i - 1); else app.left = true; }, // 端末の「戻る」
+    forward: () => jump(i + 1), top: () => jump(0), reload: load, size: () => list.length,
     now: () => `${app.view}${app.sheet ? "+sheet" : ""}${app.left ? " 離れた" : ""}`,
   });
 }
@@ -737,26 +737,44 @@ test("「戻る」は、重ねて開いた画面だけを閉じ、注文ペー�
   assert.equal(a.now(), "menu 離れた", "何も開いていなければ、これまでどおりページを離れる");
 });
 
-test("×で閉じたあとの「戻る」は空振りせず、開け閉めをくり返しても履歴がたまらない（B-066）", async () => {
+test("×で閉じたあとの履歴は使い回し、開け閉めをくり返してもたまらない（B-066）", async () => {
   const a = await loadApp();
   for (let n = 0; n < 5; n++) { a.open(); a.close(); }
   assert.equal(a.size(), 2);
-  a.go("cart"); // 使い終わった履歴をカートが使い回す
+  a.go("cart");
   assert.equal(a.size(), 2);
   a.open(); a.close(); a.back();
   assert.equal(a.now(), "menu", "1回の「戻る」でカートからメニューへ");
+
   const b = await loadApp();
   b.go("cart"); b.open(); b.close(); b.go("done"); // 確認 → 注文する → 注文状況
   b.back();
   assert.equal(b.now(), "cart");
-  const c = await loadApp();
+
+  const c = await loadApp({ outside: true });
   c.open(); c.close(); c.back();
-  assert.equal(c.now(), "menu 離れた");
+  assert.equal(c.now(), "menu 離れた", "前のページがあれば1回で離れる");
   const d = await loadApp();
-  d.open(); d.back(); d.forward();
-  assert.equal(d.now(), "menu", "「進む」では、閉じた画面は開き直さない");
+  d.open(); d.close(); d.back();
+  assert.equal(d.now(), "menu", "新しいタブでは history.back() が効かず、離れるのに2回いる（ブラウザの仕様）");
   d.back();
   assert.equal(d.now(), "menu 離れた");
+});
+
+test("再読み込み・「進む」・履歴の先頭へ飛んだあとも、「戻る」が狂わない（B-066）", async () => {
+  const a = await loadApp({ outside: true });
+  for (let n = 0; n < 3; n++) { a.open(); a.reload(); }
+  assert.equal(a.size(), 2, "再読み込みをはさんでもたまらない");
+  a.back();
+  assert.equal(a.now(), "menu 離れた");
+
+  const b = await loadApp();
+  b.open(); b.back(); b.forward();
+  assert.equal(b.now(), "menu", "「進む」では、閉じた画面は開き直さない");
+
+  const c = await loadApp({ outside: true });
+  c.go("cart"); c.go("menu"); c.open(); c.close(); c.top();
+  assert.equal(c.now(), "menu", "長押しで先頭を選んだときに、余分に戻ってページを離れない");
 });
 
 test("重ねて開く画面はすべて「戻る」に入り、履歴を直接足す場所がほかにない（B-066）", () => {
@@ -765,4 +783,6 @@ test("重ねて開く画面はすべて「戻る」に入り、履歴を直接�
   assert.ok(html.indexOf("nav.js") > 0 && html.indexOf("nav.js") < html.indexOf("\"app.js\""), "app.js より先に読み込む");
   assert.match(js, /function showSheet\(sel\) \{(?:(?!\n  \})[\s\S])*trail\.open\(state\.view\);\n  \}/);
   assert.equal(js.split("pushState(").length - 1, 0);
+  assert.match(js, /addEventListener\("popstate", \(e\) => \{\s*trail\.pop\(e\.state, \{/);
+  assert.match(js, /closeSheet\(\);[^\n]*\n\s*openOrder\(order\);/, "送信中に開いた画面は、注文状況へ移る前に閉じる");
 });

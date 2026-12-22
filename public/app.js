@@ -910,6 +910,7 @@
       if (eatin) state.table = tableNo;
       save();
       vibrate([20, 40, 20]);
+      if (state.sheet || state.callOpen) closeSheet(); // 送信中に開いた料理などが、注文状況の上に残らないように（B-066）
       openOrder(order);
     } catch (e) {
       if (e.code === "cart_changed") {
@@ -1581,13 +1582,12 @@
     $("#textBtn").onclick = () => { state.largeText = !state.largeText; store.set("ts_large_text", state.largeText); renderTextBtn(); };
 
     window.addEventListener("popstate", (e) => {
-      const isOpen = !!(state.sheet || state.callOpen || state.confirmOpen);
-      const { action, to: v } = trail.pop(e.state, { view: state.view, isOpen });
-      if (isOpen) closeSheet();
-      if (action === "skip") history.back();
-      if (action !== "go") return;
-      if (v === "done" && state.current) openOrder(state.current, false);
-      else go(v === "done" ? "menu" : v, false);
+      trail.pop(e.state, {
+        view: state.view,
+        isOpen: !!(state.sheet || state.callOpen || state.confirmOpen),
+        close: closeSheet,
+        go: (v) => { if (v === "done" && state.current) openOrder(state.current, false); else go(v === "done" ? "menu" : v, false); },
+      });
     });
     // スリープ復帰時と1分ごとに、売り切れ・受付状況・混雑を最新化（変化があったときだけ再描画）
     const refresh = refreshMenu;
@@ -1632,7 +1632,7 @@
     const setHeaderH = () => document.documentElement.style.setProperty("--header-full", `${header.offsetHeight}px`);
     if ("ResizeObserver" in window) new ResizeObserver(setHeaderH).observe(header);
     setHeaderH();
-    history.replaceState({ view: "menu" }, "", location.pathname + location.search);
+    trail.start("menu");
     go("menu", false);
     loadMenu();
   }
