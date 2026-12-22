@@ -45,12 +45,18 @@ const SERVING = {
 export function promptFor(item) {
   const [name, desc] = EN.items[item.id];
   const cat = CATEGORIES.find((c) => c.id === item.cat)?.id;
+  // アレルギー表示と食い違う写真を作らない（B-055：「8品目は使用していません」の料理にチーズが写っていた）
+  const without = cat === "drink" ? [] : [
+    !item.allergens.includes("乳") && "cheese, cream or butter",
+    !item.allergens.includes("小麦") && "bread or pasta",
+  ].filter(Boolean);
   return [
     `Professional restaurant menu photograph of "${name}" — ${desc}`,
     `${SERVING[cat] ?? SERVING.antipasto}, at a cozy Italian trattoria.`,
     "Single serving, centered, 45-degree angle, soft natural window light, shallow depth of field,",
     cat === "drink" ? "on a light marble bar counter," : "on a rustic warm wooden table,",
     "appetizing and realistic, true-to-life portion size.",
+    ...without.map((x) => `No ${x} anywhere in the picture.`),
     "No text, no logos, no watermark, no people, no hands, no cutlery clutter.",
   ].join(" ");
 }

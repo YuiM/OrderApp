@@ -88,7 +88,21 @@
     return saved.lines.filter((c) => c && typeof c.id === "string" && Number.isInteger(c.qty) && c.qty > 0);
   }
 
-  const api = { canonical, keyOf, diff, apply, fromServer, rebase, added, savedBase, MAX_QTY };
+  /**
+   * 別のテーブルの QR を開いたとき、手元のカートのうち新しいテーブルに持っていくもの。
+   * 前のテーブルのサーバーに届いている分（saved.lines）は前のテーブルのものなので外し、まだ送っていない分だけ残す
+   * 戻り値：{ cart, dropped }（dropped：外したものがあるか）
+   */
+  function carryOver(saved, table, cart) {
+    if (!saved || typeof saved !== "object" || !saved.table || String(saved.table) === String(table)) return { cart, dropped: false };
+    const old = savedBase(saved, saved.table);
+    const unsent = diff(old, cart).filter((c) => c.delta > 0);
+    const kept = apply([], unsent);
+    const count = (list) => (list || []).reduce((n, c) => n + c.qty, 0);
+    return { cart: kept, dropped: count(kept) < count(cart) };
+  }
+
+  const api = { canonical, keyOf, diff, apply, fromServer, rebase, added, savedBase, carryOver, MAX_QTY };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.tableCart = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
