@@ -268,6 +268,8 @@ public/
   allergy-search.js                アレルギーの言葉（「卵なし」「egg free」）での検索
   upsell.js                        「一緒にいかが？」のおすすめと理由
   order-watch.js                   注文状況を離れたときの「できあがり」の帯
+  net.js                           通信（失敗の扱い・再送・常時接続）
+  nav.js                           「戻る」で重ねた画面だけを閉じる
   kitchen.html, kitchen.js, kitchen.css   キッチン画面
   kitchen-tally.js                 キッチンの「いま作るもの」（料理ごとの合計）
   manifest.webmanifest, icon.svg   PWA設定

@@ -665,6 +665,7 @@
     showSheet("#itemSheet");
   }
   let sheetReturnFocus = null;
+  const trail = nav.create(history, () => location.pathname + location.search); // 「戻る」で重ねた画面だけを閉じる（B-066）
   function showSheet(sel) {
     $("#sheetBackdrop").hidden = false;
     $(sel).hidden = false;
@@ -672,6 +673,7 @@
     document.body.style.overflow = "hidden";
     sheetReturnFocus = document.activeElement;
     $(sel).querySelector("button")?.focus({ preventScroll: true });
+    trail.open(state.view);
   }
   function closeSheet() {
     $("#sheetBackdrop").hidden = true;
@@ -908,6 +910,7 @@
       if (eatin) state.table = tableNo;
       save();
       vibrate([20, 40, 20]);
+      if (state.sheet || state.callOpen) closeSheet(); // 送信中に開いた料理などが、注文状況の上に残らないように（B-066）
       openOrder(order);
     } catch (e) {
       if (e.code === "cart_changed") {
@@ -1375,7 +1378,7 @@
     $("#headerSub").hidden = !$("#headerSub").textContent;
     $("#backBtn").hidden = view === "menu";
     $("#historyBtn").hidden = view !== "menu";
-    if (push && history.state?.view !== view) history.pushState({ view }, "", location.pathname + location.search);
+    if (push) trail.move(view);
     // iPhone の Safari は、キーボードを使ったあとの「0 へ」だけを画面に反映せず、上端が隠れたまま開く（B-057）。1px なら効く
     window.scrollTo(0, keyboardUsed ? 1 : 0);
     renderAll();
@@ -1579,10 +1582,12 @@
     $("#textBtn").onclick = () => { state.largeText = !state.largeText; store.set("ts_large_text", state.largeText); renderTextBtn(); };
 
     window.addEventListener("popstate", (e) => {
-      if (state.sheet || state.callOpen || state.confirmOpen) closeSheet();
-      const v = e.state?.view || "menu";
-      if (v === "done" && state.current) openOrder(state.current, false);
-      else go(v === "done" ? "menu" : v, false);
+      trail.pop(e.state, {
+        view: state.view,
+        isOpen: !!(state.sheet || state.callOpen || state.confirmOpen),
+        close: closeSheet,
+        go: (v) => { if (v === "done" && state.current) openOrder(state.current, false); else go(v === "done" ? "menu" : v, false); },
+      });
     });
     // スリープ復帰時と1分ごとに、売り切れ・受付状況・混雑を最新化（変化があったときだけ再描画）
     const refresh = refreshMenu;
@@ -1627,7 +1632,7 @@
     const setHeaderH = () => document.documentElement.style.setProperty("--header-full", `${header.offsetHeight}px`);
     if ("ResizeObserver" in window) new ResizeObserver(setHeaderH).observe(header);
     setHeaderH();
-    history.replaceState({ view: "menu" }, "", location.pathname + location.search);
+    trail.start("menu");
     go("menu", false);
     loadMenu();
   }
