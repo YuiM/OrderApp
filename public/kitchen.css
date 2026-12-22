@@ -98,7 +98,7 @@ button { cursor: pointer; border: 0; background: none; }
 @keyframes flash { 50% { box-shadow: 0 0 0 3px var(--yellow); } }
 .t-head { display: flex; align-items: baseline; gap: 8px; }
 .t-no { font-size: 24px; font-weight: 800; }
-.t-where { font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--bg); font-size: 14px; }
+.t-where { white-space: nowrap; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--bg); font-size: 14px; }
 .t-where.takeout { background: #3b2f4a; }
 .elapsed { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .t-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }

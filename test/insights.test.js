@@ -592,16 +592,89 @@ test("テーブルのカート（B-043）：まだ送っていない変更を重
   assert.deepEqual(over(null, "5", [carbo]), [[["s1", 1]], false]);
 });
 
+// ---------------- お客様：通信（net.js。B-035・B-056・B-060） ----------------
+async function loadNet() {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/net.js", import.meta.url), "utf8"), ctx);
+  return ctx.net;
+}
+const reply = (status, body) => ({ ok: status < 400, status, json: async () => { if (body === undefined) throw new SyntaxError("Unexpected end"); return body; } });
+
+test("通信の失敗・途中で切れた応答は、表示中の言語の文のエラー（status 0）にする（B-035）", async () => {
+  const { request } = await loadNet();
+  const call = (fetch) => request({ fetch, failedText: () => "通信できませんでした", errorText: (b, st) => `${b.code ?? "-"}:${st}` }, "/api/x", { headers: { "X-A": "1" } });
+  await assert.rejects(call(async () => { throw new TypeError("Load failed"); }), { message: "通信できませんでした", status: 0 });
+  await assert.rejects(call(async () => reply(200)), { message: "通信できませんでした", status: 0 }); // 成功なのに中身が壊れている
+  await assert.rejects(call(async () => reply(502)), { message: "-:502", status: 502 }); // 中継のエラー画面（JSON でない）
+  await assert.rejects(call(async () => reply(409, { code: "cart_changed" })), { message: "cart_changed:409", status: 409, code: "cart_changed" });
+  let sent;
+  const ok = await call(async (p, o) => { sent = { p, ...o }; return reply(200, { a: 1 }); });
+  assert.equal(ok.a, 1);
+  assert.equal(sent.p, "/api/x");
+  assert.deepEqual({ ...sent.headers }, { "Content-Type": "application/json", "X-A": "1" });
+});
+
+test("やり直すのは通信の失敗と 5xx だけ。4xx はすぐ返す（B-035）", async () => {
+  const { withRetry } = await loadNet();
+  const run = async (statuses, tries) => {
+    const waits = []; let n = 0;
+    const go = () => { const st = statuses[n++]; return st === "ok" ? Promise.resolve("ok") : Promise.reject(Object.assign(new Error("x"), { status: st })); };
+    const result = await withRetry(go, { tries, wait: async (ms) => { waits.push(ms); } }).catch((e) => e.status);
+    return { result, n, waits };
+  };
+  assert.deepEqual(await run([0, 503, "ok"]), { result: "ok", n: 3, waits: [600, 1200] });
+  assert.deepEqual(await run([0, 0, 0, "ok"]), { result: 0, n: 3, waits: [600, 1200] });
+  assert.deepEqual(await run([409, "ok"]), { result: 409, n: 1, waits: [] });
+  assert.deepEqual(await run([429, "ok"]), { result: 429, n: 1, waits: [] });
+});
+
+test("常時接続：いらないものは閉じ、切れたものは開き直し、つながっているものは二重に開かない（B-056）", async () => {
+  const { keepLive } = await loadNet();
+  const made = [];
+  const create = (name) => { const c = { name, readyState: 1, closed: 0, close() { this.closed++; this.readyState = 2; } }; made.push(c); return c; };
+  const conns = new Map();
+  keepLive(conns, ["menu"], create);
+  keepLive(conns, ["menu"], create); // visibilitychange と pageshow が続けて来ても1本
+  assert.equal(made.length, 1);
+  keepLive(conns, [], create); // 画面が隠れた
+  assert.equal(made[0].closed, 1);
+  assert.equal(conns.size, 0);
+  keepLive(conns, ["menu", "order"], create); // 戻った
+  assert.deepEqual([...conns.keys()], ["menu", "order"]);
+  conns.get("menu").readyState = 0; // つなぎ直し中はブラウザに任せる
+  conns.get("order").readyState = 2; // ブラウザがあきらめた
+  keepLive(conns, ["menu", "order"], create);
+  assert.deepEqual(made.map((c) => c.name), ["menu", "menu", "order", "order"]);
+});
+
 test("裏のタブは常時接続を閉じ、戻ったらつなぎ直す（B-056：接続6本の上限で新しい画面が真っ白になる）", () => {
   const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("net.js") > 0 && html.indexOf("net.js") < html.indexOf("\"app.js\""), "app.js より先に読み込む");
   // 常時接続を開くのは、メニューの知らせと注文の見守りの2か所だけ。どちらも画面が隠れている間は開かない
   assert.equal(js.split("new EventSource(").length - 1, 2);
-  assert.match(js, /if \(document\.hidden \|\| \(menuLive && /);
+  assert.match(js, /keepLive\(menuLive, document\.hidden \? \[\] : \["menu"\], openMenuLive\)/);
   assert.match(js, /const want = document\.hidden \? \[\] : window\.orderWatch\.watchTargets\(/);
-  assert.match(js, /if \(document\.hidden\) stopMenuLive\(\); else \{ startMenuLive\(\); fetchSharedCart\(\); \}\s+syncWatch\(\);/);
   assert.match(js, /addEventListener\("visibilitychange", syncLive\)/);
+  // 隠れたら閉じ、戻ったらつなぎ直してカートも読み直す（この行が欠けると B-056 が戻る）
+  assert.match(js, /syncLive = \(\) => \{\s*syncMenuLive\(\);\s*if \(!document\.hidden\) fetchSharedCart\(\);\s*syncWatch\(\);/);
   // メニューが読めたら、どの経路（再読み込み・オンライン復帰）でもテーブルのカートを始める（B-051）
   assert.match(js, /renderAll\(\);\s+startShared\(\);[^\n]*\n\s+return true;/);
+});
+
+test("文言：英語は数で単数・複数を分け（B-059）、季節限定への案内は日英にある（B-006）", () => {
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /adult\(s\)|child\(ren\)/);
+  // app.js の置き換えの式をそのまま使って、できあがる文を確かめる
+  const expr = js.match(/return (s\.replace\(\/\\\{\(\\w\+\)\\\|.*);/)?.[1];
+  assert.ok(expr, "app.js に単数・複数の置き換えがある");
+  const fill = new Function("s", "vars", `return ${expr};`);
+  assert.equal(fill("{a} {a|adult|adults}, {c} {c|child|children}", { a: 2, c: 1 }), "2 adults, 1 child");
+  assert.equal(fill("{a} {a|adult|adults}", { a: 1 }), "1 adult");
+  assert.equal(fill("合計 {n}点", { n: 3 }), "合計 3点");
+  for (const key of ["sec.seasonMore", "form.notePhTakeout"]) assert.equal(src.split(`"${key}"`).length - 1, 2, key);
 });
 
 test("テーブルのカート（B-043）：app.js より先に読み込み、文言は日本語と英語の両方", () => {
