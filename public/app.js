@@ -665,6 +665,7 @@
     showSheet("#itemSheet");
   }
   let sheetReturnFocus = null;
+  const trail = nav.create(history, () => location.pathname + location.search); // 「戻る」で重ねた画面だけを閉じる（B-066）
   function showSheet(sel) {
     $("#sheetBackdrop").hidden = false;
     $(sel).hidden = false;
@@ -672,6 +673,7 @@
     document.body.style.overflow = "hidden";
     sheetReturnFocus = document.activeElement;
     $(sel).querySelector("button")?.focus({ preventScroll: true });
+    trail.open(state.view);
   }
   function closeSheet() {
     $("#sheetBackdrop").hidden = true;
@@ -1375,7 +1377,7 @@
     $("#headerSub").hidden = !$("#headerSub").textContent;
     $("#backBtn").hidden = view === "menu";
     $("#historyBtn").hidden = view !== "menu";
-    if (push && history.state?.view !== view) history.pushState({ view }, "", location.pathname + location.search);
+    if (push) trail.move(view);
     // iPhone の Safari は、キーボードを使ったあとの「0 へ」だけを画面に反映せず、上端が隠れたまま開く（B-057）。1px なら効く
     window.scrollTo(0, keyboardUsed ? 1 : 0);
     renderAll();
@@ -1579,8 +1581,11 @@
     $("#textBtn").onclick = () => { state.largeText = !state.largeText; store.set("ts_large_text", state.largeText); renderTextBtn(); };
 
     window.addEventListener("popstate", (e) => {
-      if (state.sheet || state.callOpen || state.confirmOpen) closeSheet();
-      const v = e.state?.view || "menu";
+      const isOpen = !!(state.sheet || state.callOpen || state.confirmOpen);
+      const { action, to: v } = trail.pop(e.state, { view: state.view, isOpen });
+      if (isOpen) closeSheet();
+      if (action === "skip") history.back();
+      if (action !== "go") return;
       if (v === "done" && state.current) openOrder(state.current, false);
       else go(v === "done" ? "menu" : v, false);
     });
