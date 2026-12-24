@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS items (
   sold_out    INTEGER NOT NULL DEFAULT 0,
   sort        INTEGER NOT NULL,
   seasons     TEXT NOT NULL DEFAULT '[]',   -- JSON: 提供する季節。空なら通年
-  allergens   TEXT NOT NULL DEFAULT '[]'    -- JSON: 特定原材料
+  allergens   TEXT NOT NULL DEFAULT '[]',   -- JSON: 特定原材料
+  may_contain TEXT                          -- JSON: 含む可能性（同じ油・器具）。NULL はお店が未確認、'[]' は確認済みでなし（B-044、v9）
 );
 
 CREATE TABLE IF NOT EXISTS calls (
@@ -65,6 +66,7 @@ CREATE TABLE IF NOT EXISTS orders (
   estimated_minutes INTEGER,                -- 注文時に計算した、できあがりまでの目安（分）
   party_adults  INTEGER,                    -- 店内飲食の人数（大人）。選ばなかったときは NULL（B-045）
   party_children INTEGER,                   -- 店内飲食の人数（お子さま）
+  allergies     TEXT NOT NULL DEFAULT '[]', -- JSON: お客様がキッチンに伝えたアレルギー（B-044、v9）
   order_no      INTEGER NOT NULL,           -- 当日の通し番号
   business_date TEXT NOT NULL,              -- YYYY-MM-DD
   mode          TEXT NOT NULL CHECK (mode IN ('eatin', 'takeout')),
@@ -92,7 +94,8 @@ CREATE TABLE IF NOT EXISTS order_lines (
   option_label TEXT NOT NULL,
   unit_price   INTEGER NOT NULL,
   qty          INTEGER NOT NULL CHECK (qty > 0),
-  done_at      TEXT               -- キッチンがこの品目を作り終えた日時（B-009 段階2）
+  done_at      TEXT,              -- キッチンがこの品目を作り終えた日時（B-009 段階2）
+  allergy_hits TEXT               -- JSON: 注文時点での、伝えたアレルギーとの重なり {contains, may}（B-044、v9）
 );
 CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
 
@@ -109,7 +112,7 @@ CREATE TABLE IF NOT EXISTS table_cart_lines (
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 8; // v8: テーブルのカート（table_cart_lines。CREATE TABLE IF NOT EXISTS で既存の DB にも作られる）
+const DB_VERSION = 9; // v9: アレルギーの「含む可能性」と、キッチンに伝えたアレルギー（列の追加だけ）
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -136,6 +139,13 @@ function migrate(db) {
     if (!cols("orders").includes("party_adults")) db.exec("ALTER TABLE orders ADD COLUMN party_adults INTEGER");         // v7: 人数（大人）
     if (!cols("orders").includes("party_children")) db.exec("ALTER TABLE orders ADD COLUMN party_children INTEGER");     // v7: 人数（お子さま）
     if (!cols("order_lines").includes("done_at")) db.exec("ALTER TABLE order_lines ADD COLUMN done_at TEXT");          // v6: 品目ごとのできあがり
+    if (!cols("orders").includes("allergies")) db.exec("ALTER TABLE orders ADD COLUMN allergies TEXT NOT NULL DEFAULT '[]'"); // v9: 伝えたアレルギー
+    if (!cols("order_lines").includes("allergy_hits")) db.exec("ALTER TABLE order_lines ADD COLUMN allergy_hits TEXT");   // v9: 品目ごとの重なり
+    if (!cols("items").includes("may_contain")) {                                                                          // v9: 含む可能性（未確認は NULL のまま）
+      db.exec("ALTER TABLE items ADD COLUMN may_contain TEXT");
+      const upd = db.prepare("UPDATE items SET may_contain = ? WHERE id = ?");
+      for (const it of ITEMS) if (it.mayContain) upd.run(JSON.stringify(it.mayContain), it.id);
+    }
     const addAllergens = !cols("items").includes("allergens");
     if (addAllergens) db.exec("ALTER TABLE items ADD COLUMN allergens TEXT NOT NULL DEFAULT '[]'");                        // v3: アレルギー表示
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_request ON orders (request_id)");
@@ -182,12 +192,13 @@ function seed(db) {
   }
 
   const item = db.prepare(`INSERT OR IGNORE INTO items
-    (id, category_id, name, description, price, emoji, color, kcal, tags, options, recommended, sold_out, sort, seasons, allergens)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, category_id, name, description, price, emoji, color, kcal, tags, options, recommended, sold_out, sort, seasons, allergens, may_contain)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   ITEMS.forEach((it, i) => item.run(
     it.id, it.cat, it.name, it.desc, it.price, it.emoji, it.color, it.kcal,
     JSON.stringify(it.tags || []), JSON.stringify(it.options || []),
     it.recommended ? 1 : 0, it.soldOut ? 1 : 0, i, JSON.stringify(it.seasons || []), JSON.stringify(it.allergens || []),
+    it.mayContain ? JSON.stringify(it.mayContain) : null,
   ));
 
   const setting = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");

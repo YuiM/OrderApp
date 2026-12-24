@@ -156,6 +156,7 @@ export function getMenu(db, { all = false, now = new Date(), hoursEnforced = tru
     soldOut: !!r.sold_out,
     seasons: JSON.parse(r.seasons),
     allergens: JSON.parse(r.allergens),
+    mayContain: r.may_contain == null ? null : JSON.parse(r.may_contain), // null はお店が未確認（B-044）
     ...imageFor(r.id),
     en: EN.items[r.id] ? { name: EN.items[r.id][0], desc: EN.items[r.id][1] } : null,
   })).filter((i) => all || inSeason(i.seasons, season.id));
@@ -220,6 +221,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
   }
 
 
+  const allergies = parseAllergies(input.allergies);
   const lines = input.lines;
   if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "カートが空です", "cart_empty");
   if (lines.length > MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています");
@@ -249,6 +251,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
       emoji: item.emoji,
       options: normalized,
       optionLabel: labels.join(" / "),
+      allergyHits: allergyHits(item, normalized, groups, allergies),
       unitPrice: item.price + optionPrice,
       qty,
     };
@@ -262,6 +265,7 @@ export function priceOrder(db, input, now = new Date(), { hoursEnforced = true }
     tableNo,
     pickupTime,
     party,
+    allergies,
     customerName: cleanText(input.customerName, 20),
     note: cleanText(input.note, 200),
     payment: PAYMENT,
@@ -304,6 +308,25 @@ function normalizeOptions(item, rawOpts, groups, { requireRequired = true } = {}
   return { normalized, optionPrice, labels };
 }
 
+/** お客様がキッチンに伝えるアレルギー（B-044）。特定原材料の名前だけを受け付け、表示の順に並べる */
+function parseAllergies(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > ALLERGENS.length || !raw.every((a) => ALLERGENS.includes(a))) {
+    throw new HttpError(400, "アレルギーの指定が不正です", "allergies_invalid");
+  }
+  return ALLERGENS.filter((a) => raw.includes(a));
+}
+/** 注文した料理（＋オプション）と、伝えたアレルギーの重なり。なければ null */
+function allergyHits(item, options, groups, allergies) {
+  if (!allergies.length) return null;
+  const used = new Set(JSON.parse(item.allergens));
+  for (const [g, picks] of Object.entries(options)) for (const i of picks) for (const a of groups[g].choices[i].allergens || []) used.add(a);
+  const possible = item.may_contain == null ? [] : JSON.parse(item.may_contain);
+  const contains = allergies.filter((a) => used.has(a));
+  const may = allergies.filter((a) => !used.has(a) && possible.includes(a));
+  return contains.length || may.length ? { contains, may } : null;
+}
+
 export const PARTY_MAX = 20;
 /**
  * 店内飲食の人数（B-045）。選ばなかったとき（undefined・null）は null。
@@ -340,16 +363,18 @@ export function createOrder(db, input, now = new Date(), opts = {}) {
       "SELECT COALESCE(MAX(order_no), 0) + 1 AS next FROM orders WHERE business_date = ?",
     ).get(date);
     const res = db.prepare(`INSERT INTO orders
-      (public_id, request_id, order_no, business_date, mode, table_no, pickup_time, party_adults, party_children, customer_name, note, payment, status, total, tax, estimated_minutes, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)`).run(
+      (public_id, request_id, order_no, business_date, mode, table_no, pickup_time, party_adults, party_children, allergies, customer_name, note, payment, status, total, tax, estimated_minutes, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?, ?)`).run(
       publicId, requestId, next, date, o.mode, o.tableNo, o.pickupTime, o.party?.adults ?? null, o.party?.children ?? null,
+      JSON.stringify(o.allergies),
       o.customerName, o.note, o.payment, o.total, o.tax, o.estimatedMinutes, ts, ts,
     );
     const orderId = Number(res.lastInsertRowid);
     const lineStmt = db.prepare(`INSERT INTO order_lines
-      (order_id, item_id, name, emoji, options, option_label, unit_price, qty) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+      (order_id, item_id, name, emoji, options, option_label, unit_price, qty, allergy_hits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const l of o.lines) {
-      lineStmt.run(orderId, l.itemId, l.name, l.emoji, JSON.stringify(l.options), l.optionLabel, l.unitPrice, l.qty);
+      lineStmt.run(orderId, l.itemId, l.name, l.emoji, JSON.stringify(l.options), l.optionLabel, l.unitPrice, l.qty,
+        l.allergyHits ? JSON.stringify(l.allergyHits) : null);
     }
     // テーブルのカートから注文する（B-043）：注文する数がカートに残っていなければ断る（注文ごと取り消す）。
     // 同じテーブルのほかのスマホが先に同じ料理を注文した・減らしたときに、二重に注文されないように
@@ -373,6 +398,7 @@ function hydrate(db, row) {
     unitPrice: l.unit_price,
     qty: l.qty,
     doneAt: l.done_at ?? null,
+    allergyHits: l.allergy_hits ? JSON.parse(l.allergy_hits) : null,
   }));
   return {
     id: row.id,
@@ -383,6 +409,7 @@ function hydrate(db, row) {
     tableNo: row.table_no,
     pickupTime: row.pickup_time,
     party: row.party_adults == null ? null : { adults: row.party_adults, children: row.party_children ?? 0 },
+    allergies: JSON.parse(row.allergies),
     customerName: row.customer_name,
     note: row.note,
     payment: row.payment,

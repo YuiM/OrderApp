@@ -51,6 +51,12 @@ components:
           properties:
             adults: { type: integer, minimum: 1, maximum: 20, example: 2 }
             children: { type: integer, minimum: 0, maximum: 20, default: 0, example: 1 }
+        allergies:
+          description: お客様がキッチンに伝えるアレルギー（任意。特定原材料8品目の名前だけ）。それ以外は 400（code allergies_invalid）
+          type: array
+          maxItems: 8
+          items: { type: string, enum: [卵, 乳, 小麦, えび, かに, くるみ, そば, 落花生] }
+          example: [卵, 乳]
         customerName: { type: string, maxLength: 20, example: "山田" }
         note: { type: string, maxLength: 200, example: "取り皿を2枚" }
         requestId:
@@ -73,6 +79,7 @@ components:
           properties:
             adults: { type: integer }
             children: { type: integer }
+        allergies: { type: array, items: { type: string }, description: "お客様がキッチンに伝えたアレルギー（なければ空）。各品目の allergyHits に、その料理との重なり（contains・may）が入る" }
   parameters:
     PublicId:
       name: publicId
@@ -195,7 +202,7 @@ paths:
               required: [tableNo, reason]
               properties:
                 tableNo: { type: integer, example: 3 }
-                reason: { type: string, enum: [water, cutlery, kids, order, bill, other], example: water }
+                reason: { type: string, enum: [water, cutlery, kids, allergy, order, bill, other], example: water }
       responses:
         "201": { description: "呼び出し" }
         "200": { description: "同じ用件の呼び出しが未対応のまま" }

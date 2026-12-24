@@ -152,6 +152,9 @@
   // ---------- メニュー ----------
   const TAG_CLASS = { 人気: "hot", 季節限定: "hot", 辛口: "hot", ヴィーガン: "green", ノンアル: "green" };
   const isSeasonal = (item) => item.seasons?.length > 0;
+  // 除外中のアレルギーと料理の重なり（使っている／含む可能性）。判定は allergy-note.js（B-044）
+  const hitsOf = (item, opts) => window.allergyNote.hits(item, opts, D.optionGroups, state.excludeAllergens);
+  const mayWarn = (as, cls) => (as.length ? `<div class="${cls}">${esc(t("may.warn", { list: alList(as) }))}</div>` : "");
   function itemCard(item) {
     const n = countInCart(item.id);
     const s = season();
@@ -166,6 +169,7 @@
           ${tags ? `<div class="tags">${tags}</div>` : ""}
           <div class="item-name">${esc(nm(item))}</div>
           <div class="item-desc">${esc(ds(item))}</div>
+          ${mayWarn(hitsOf(item, {}).may, "item-may")}
           <div class="item-bottom">
             <span class="price">${yen(item.price)}<small>${t("price.taxIn")}</small></span>
             ${item.soldOut ? "" : n ? `<span class="in-cart-count"><span aria-hidden="true">×${n}</span><span class="sr-only">${esc(t("card.inCart", { n }))}</span></span>` : quick ? "" : `<span class="add-circle" aria-hidden="true">＋</span>`}
@@ -348,7 +352,10 @@
   function openAllergenPanel() {
     $("#allergenPanel").hidden = false;
     $("#allergenBtn").setAttribute("aria-expanded", "true");
-    $("#allergenBtn").scrollIntoView({ behavior: "smooth", block: "start" });
+    // カートの「食物アレルギーのある方はこちら」から来たときは、画面の切り替えと重ならないよう、すぐその位置を出す
+    const moved = state.view !== "menu";
+    if (moved) go("menu");
+    $("#allergenBtn").scrollIntoView({ behavior: moved ? "auto" : "smooth", block: "start" });
   }
 
   function renderMenu() {
@@ -606,11 +613,19 @@
   // ---------- 商品詳細シート ----------
   /** そのオプションに含まれる、お客様が除外中のアレルギー */
   const blockedBy = (g, i) => (D.optionGroups[g].choices[i].allergens || []).filter((a) => state.excludeAllergens.includes(a));
-  /** カートの1行（料理＋選んだオプション）に含まれる、除外中のアレルギー */
-  function excludedIn(item, opts) {
-    const all = new Set(item.allergens);
-    for (const g of item.options) for (const i of opts[g] || []) for (const a of D.optionGroups[g].choices[i].allergens || []) all.add(a);
-    return [...all].filter((a) => state.excludeAllergens.includes(a));
+  /** カートの1行（料理＋選んだオプション）の注意：除外中のアレルギーを使っている／含む可能性がある */
+  function lineWarn(item, opts) {
+    const h = hitsOf(item, opts);
+    return (h.contains.length ? `<div class="cart-warn" role="note">${esc(t("cart.allergenWarn", { list: alList(h.contains) }))}</div>` : "") + mayWarn(h.may, "cart-warn");
+  }
+  /** 料理の画面の「含む可能性（同じ油・器具）」。お店が未確認なら「なし」と見せず、スタッフへ案内する（B-044） */
+  function renderSheetMay(item) {
+    const s = window.allergyNote.mayState(item);
+    $("#sheetMay").innerHTML = `<div class="may-row"><span class="al-label">${esc(t("may.label"))}</span>${s === "listed"
+      ? item.mayContain.map((a) => `<span class="may-chip">${esc(alName(a))}</span>`).join("")
+      : `<span class="al-none">${esc(t(`may.${s}`))}</span>`}</div>
+      ${mayWarn(hitsOf(item, {}).may, "may-warn")}
+      ${state.excludeAllergens.length && currentTable() ? `<button class="btn btn-outline block" type="button" data-askstaff="1">${esc(t("tell.ask"))}</button>` : ""}`;
   }
   function defaultSel(item) {
     const sel = {};
@@ -640,6 +655,7 @@
     $("#sheetAllergens").innerHTML = `<span class="al-label">${esc(t("allergen.label"))}</span>` + (item.allergens.length
       ? item.allergens.map((a) => `<span class="al-chip">${esc(alName(a))}</span>`).join("")
       : `<span class="al-none">${esc(t("allergen.none"))}</span>`);
+    renderSheetMay(item);
     $("#sheetOptions").innerHTML = item.options.map((g) => {
       const grp = D.optionGroups[g];
       const multi = grp.type === "multi";
@@ -782,6 +798,17 @@
     for (let n = 1; n <= max; n++) html += `<option value="${n}"${n === now ? " selected" : ""}>${n}</option>`;
     return html;
   }
+  // キッチンに伝えるアレルギー（B-044）。「伝えない」は、選んだ食材の組み合わせごとに端末に残す
+  const allergiesToTell = () => window.allergyNote.forOrder(state.excludeAllergens, store.get("ts_allergy_off", ""), D.allergens);
+  function renderAllergyCard() {
+    const ex = state.excludeAllergens;
+    $("#allergyCard").hidden = state.cart.length === 0;
+    $("#allergyOn").hidden = ex.length === 0;
+    $("#allergyOpen").hidden = ex.length > 0;
+    $("#allergyTell").checked = !!allergiesToTell();
+    $("#allergyTellText").textContent = t("tell.text", { list: alList(ex) });
+    $("#allergyAsk").hidden = !currentTable();
+  }
   function renderCart() {
     if (!D) return;
     const empty = state.cart.length === 0;
@@ -798,13 +825,12 @@
       const item = itemById[c.id];
       const label = optionLabel(item, c.opts);
       // 除外中のアレルギーを含む行（フィルターを付ける前に入れた、履歴から再注文した など）に注意を出す
-      const warn = excludedIn(item, c.opts);
       return `<div class="card cart-item">
         <div class="thumb" style="background:${item.color}">${dishImg(item)}</div>
         <div class="item-info">
           <div class="item-name">${esc(nm(item))}</div>
           ${label ? `<div class="cart-opts">${esc(label)}</div>` : ""}
-          ${warn.length ? `<div class="cart-warn" role="note">${esc(t("cart.allergenWarn", { list: warn.map(alName).join(EN() ? ", " : "・") }))}</div>` : ""}
+          ${lineWarn(item, c.opts)}
           <button class="remove-btn" data-remove="${idx}" aria-label="${esc(t("cart.removeItem", { name: nm(item) }))}" style="align-self:flex-start">${esc(t("cart.remove"))}</button>
           <div class="cart-row">
             <span class="price">${yen(lineTotal(c))}</span>
@@ -817,6 +843,7 @@
         </div></div>`;
     }).join("");
     renderUpsell();
+    renderAllergyCard();
 
     const total = cartTotal();
     const tax = Math.floor((total * D.shop.taxRate) / (100 + D.shop.taxRate));
@@ -862,11 +889,12 @@
       <div class="line"><span>${esc(t(eatin ? "d.eatin" : "d.takeout"))}</span><span>${esc(eatin ? t("d.table", { n: tableNo }) : t("d.pickup", { t: time }))}</span></div>
       ${name ? `<div class="line"><span>${esc(t("d.name"))}</span><span>${esc(t("d.honorific", { name }))}</span></div>` : ""}
       ${note ? `<div class="line"><span>${esc(t("d.note"))}</span><span>${esc(note)}</span></div>` : ""}
+      ${state.excludeAllergens.length ? `<div class="line allergy-line"><span>${esc(t("tell.label"))}</span><span>${esc(t(allergiesToTell() ? "tell.on" : "tell.off", { list: alList(state.excludeAllergens) }))}</span></div>` : ""}
       <hr>
       ${state.cart.map((c) => {
         const item = itemById[c.id];
         const op = optionLabel(item, c.opts, { all: true });
-        return `<div class="line"><span>${esc(nm(item))} <strong>×${c.qty}</strong>${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}</span><span>${yen(lineTotal(c))}</span></div>`;
+        return `<div class="line"><span>${esc(nm(item))} <strong>×${c.qty}</strong>${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}${lineWarn(item, c.opts)}</span><span>${yen(lineTotal(c))}</span></div>`;
       }).join("")}
       <div class="line confirm-count"><span>${esc(t("confirm.count", { n: cartCount() }))}</span><span></span></div>
       <div class="line confirm-total"><span>${esc(t("d.total"))}</span><span>${yen(cartTotal())}</span></div>`;
@@ -892,6 +920,7 @@
       mode: state.mode,
       tableNo: eatin ? Number(tableNo) : undefined,
       party: window.party.forOrder(partyChosen(), eatin), // 人数（選んだときだけ。B-045）
+      allergies: allergiesToTell(), // 除外中のアレルギー（確認の画面に出したもの。B-044）
       pickupTime: eatin ? undefined : $("#timeSelect").value,
       customerName: $("#nameInput").value,
       note: $("#noteInput").value,
@@ -1177,6 +1206,7 @@
       <div class="line"><span>${t("d.time")}</span><span>${hm(created)}</span></div>
       <div class="line"><span>${t("d.bill")}</span><span>${t(cancelled ? "d.billCancelled" : o.settledAt ? "d.settled" : o.mode === "eatin" ? "d.billEatin" : "d.billTakeout")}</span></div>
       ${o.customerName ? `<div class="line"><span>${t("d.name")}</span><span>${esc(t("d.honorific", { name: o.customerName }))}</span></div>` : ""}
+      ${o.allergies?.length ? `<div class="line allergy-line"><span>${esc(t("tell.label"))}</span><span>${esc(t("tell.done", { list: alList(o.allergies) }))}</span></div>` : ""}
       ${o.note ? `<div class="line"><span>${t("d.note")}</span><span>${esc(o.note)}</span></div>` : ""}
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">
       ${o.lines.map((l, i) => { const op = lineOpts(l); const ok = showDone && l.done; return `<div class="line${ok ? " line-done" : ""}"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${ok ? ` <span class="done-badge">${esc(t("done.lineDone"))}</span>` : ""}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}${canAgain(l) ? `<br><button class="again-btn" type="button" data-again="${i}" aria-label="${esc(t("again.a11y", { name: lineName(l), n: l.qty }))}">${esc(t("again.btn"))}</button>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
@@ -1322,7 +1352,7 @@
     if (c) $("#callPending").textContent = t("call.pendingNote", { when: callWhen(c) });
     // お子さま連れのテーブルだけ「お子さま用の食器・いす」を先頭に出す（B-045）
     const kids = hasKids();
-    const reasons = window.party.callReasons(D.callReasons, kids);
+    const reasons = window.allergyNote.sortReasons(window.party.callReasons(D.callReasons, kids), state.excludeAllergens);
     $("#callReasons").innerHTML = reasons.map((r) =>
       `<button class="call-reason" data-reason="${r.id}"><span aria-hidden="true">${esc(r.emoji)}</span>${esc(EN() ? r.en : r.name)}</button>`).join("");
     state.callOpen = true;
@@ -1458,12 +1488,13 @@
   // ---------- イベント ----------
   function bind() {
     document.addEventListener("click", (e) => {
-      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-again],[data-open],[data-mode],[data-reason],[data-aexclude],[data-aopen],[data-party]");
+      const el = e.target.closest("[data-quick],[data-item],[data-cat],[data-go],[data-inc],[data-dec],[data-remove],[data-reorder],[data-again],[data-open],[data-mode],[data-reason],[data-aexclude],[data-aopen],[data-askstaff],[data-party]");
       if (!el) return;
       const d = el.dataset;
       if (d.party) partyAction(d.party);
       else if (d.aexclude) excludeAllergens(d.aexclude.split(","));
       else if (d.aopen) openAllergenPanel();
+      else if (d.askstaff) { closeSheet(); openCall(); } // 用件の先頭に「アレルギーの相談」（B-044）
       else if (d.quick) quickAdd(d.quick);
       else if (d.item) openSheet(d.item);
       else if (d.cat) {
@@ -1562,7 +1593,8 @@
       if (o) openOrder(o);
     };
     $("#callBtn").onclick = openCall;
-    $("#tableSelect").addEventListener("change", renderCallBtn);
+    $("#tableSelect").addEventListener("change", () => { renderCallBtn(); if (D) renderAllergyCard(); });
+    $("#allergyTell").addEventListener("change", (e) => store.set("ts_allergy_off", e.target.checked ? "" : window.allergyNote.offKey(state.excludeAllergens)));
     $("#searchInput").addEventListener("input", (e) => { state.query = e.target.value; renderMenu(); });
     // 改行（検索）キーでキーボードを閉じ、結果を見えるようにする。日本語の変換を確定する改行では閉じない（B-053）
     $("#searchInput").addEventListener("keydown", (e) => {

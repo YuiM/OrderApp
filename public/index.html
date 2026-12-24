@@ -87,6 +87,17 @@
         <div class="upsell-list" id="upsellList"></div>
       </section>
 
+      <!-- 除外中のアレルギーを、注文に付けてキッチンに伝える（B-044） -->
+      <section class="card allergy-card" id="allergyCard" hidden>
+        <div id="allergyOn">
+          <h2 class="section-title" data-i18n="tell.title">アレルギーをキッチンに伝える</h2>
+          <label class="allergy-tell"><input type="checkbox" id="allergyTell"><span id="allergyTellText"></span></label>
+          <p class="allergen-note" data-i18n="tell.note"></p>
+          <button class="btn btn-outline block" id="allergyAsk" type="button" data-askstaff="1" data-i18n="tell.ask">🙋 注文の前にスタッフに確認する</button>
+        </div>
+        <button class="allergy-open" id="allergyOpen" type="button" data-aopen="1" data-i18n="tell.open">⚠️ 食物アレルギーのある方はこちら</button>
+      </section>
+
       <section class="card form-card" id="orderForm">
         <h2 class="section-title" data-i18n="form.title">ご注文情報</h2>
         <label class="field" id="tableField">
@@ -193,6 +204,8 @@
       <p class="sheet-desc" id="sheetDesc"></p>
       <div class="sheet-meta" id="sheetMeta"></div>
       <div class="sheet-allergens" id="sheetAllergens"></div>
+      <!-- 含む可能性（同じ油・器具）と、注文の前にスタッフへ（B-044） -->
+      <div class="sheet-may" id="sheetMay"></div>
       <div id="sheetOptions"></div>
     </div>
     <div class="sheet-footer">
@@ -249,6 +262,7 @@
   <script src="net.js"></script>
   <script src="nav.js"></script>
   <script src="allergy-search.js"></script>
+  <script src="allergy-note.js"></script>
   <script src="order-watch.js"></script>
   <script src="upsell.js"></script>
   <script src="party.js"></script>
