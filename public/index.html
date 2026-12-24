@@ -35,6 +35,15 @@
 
     <div class="notice offline" id="offlineNotice" role="status" data-i18n="offline" hidden>📡 オフラインです。電波の良い場所でお試しください</div>
 
+    <!-- ほかのスマホから注文され、このスマホのアレルギーが付かなかったとき。押すまで消えない（B-044） -->
+    <div class="allergy-missed" id="allergyMissed" role="alert" hidden>
+      <p id="allergyMissedText"></p>
+      <div class="allergy-missed-actions">
+        <button class="btn btn-primary" id="allergyMissedAsk" type="button" data-askstaff="1" data-i18n="nav.call">スタッフを呼ぶ</button>
+        <button class="btn btn-outline" id="allergyMissedOk" type="button" data-i18n="missed.ok">スタッフに伝えました</button>
+      </div>
+    </div>
+
     <!-- メニュー画面 -->
     <main class="view" id="menuView">
       <p class="table-banner" id="tableBanner" hidden></p>
@@ -92,6 +101,8 @@
         <div id="allergyOn">
           <h2 class="section-title" data-i18n="tell.title">アレルギーをキッチンに伝える</h2>
           <label class="allergy-tell"><input type="checkbox" id="allergyTell"><span id="allergyTellText"></span></label>
+          <p class="may-warn" id="allergyShared" data-i18n="tell.shared" hidden></p>
+          <p class="may-warn" id="allergyUnknown" hidden></p>
           <p class="allergen-note" data-i18n="tell.note"></p>
           <button class="btn btn-outline block" id="allergyAsk" type="button" data-askstaff="1" data-i18n="tell.ask">🙋 注文の前にスタッフに確認する</button>
         </div>

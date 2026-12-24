@@ -234,6 +234,14 @@
     return [h?.contains?.length ? `${alJoin(h.contains)}を使う料理` : "", h?.may?.length ? `${alJoin(h.may)}を含む可能性` : ""].filter(Boolean).join("／");
   }
 
+  // 「含む可能性」をお店が確認していない料理。問題なしと見せないよう、カードに1回まとめて出す
+  function unknownText(o) {
+    const un = o.lines.filter((l) => l.allergyHits?.unknown);
+    if (!un.length) return "";
+    const which = un.length === o.lines.length ? "全品" : [...new Set(un.map((l) => esc(l.name)))].join("、");
+    return `<small>含む可能性（同じ油・器具）は未確認：${which}</small>`;
+  }
+
   // 品目の1行。新規受付・調理中のあいだは、押すとその品目だけ「できた」になる（B-009 段階2）
   function lineRow(o, l) {
     const hit = state.focus != null && (l.itemId || l.name) === state.focus ? "hit" : "";
@@ -294,7 +302,7 @@
     return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""} ${focusCls}" aria-label="注文 ${pad(o.orderNo)}">
       <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}${progress(o)}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
       ${o.customerName || o.party ? `<div class="t-meta">${o.customerName ? `${esc(o.customerName)} 様` : ""}${partyLabel(o.party)}</div>` : ""}
-      ${o.allergies?.length ? `<div class="t-allergy" role="note">⚠️ アレルギー：<b>${alJoin(o.allergies)}</b></div>` : ""}
+      ${o.allergies?.length ? `<div class="t-allergy" role="note">⚠️ アレルギー：<b>${alJoin(o.allergies)}</b>${unknownText(o)}</div>` : ""}
       <ul class="t-lines">${o.lines.map((l) => lineRow(o, l)).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">

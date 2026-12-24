@@ -427,8 +427,18 @@ test("伝えたアレルギーが注文に付き、キッチンの品目に重�
     const k = (await req("/api/kitchen/orders?scope=active", { key: KEY })).body.find((o) => o.publicId === body.publicId);
     assert.deepEqual(k.allergies, ["卵", "乳"]);
     assert.deepEqual(k.lines.map((l) => l.allergyHits), [
-      { contains: ["卵", "乳"], may: [] }, { contains: ["卵"], may: [] }, { contains: ["卵"], may: [] }, { contains: [], may: ["乳"] },
+      { contains: ["卵", "乳"], may: [], unknown: false }, // 伝えた食材をどれも使っている
+      { contains: ["卵"], may: [], unknown: true }, // 乳は使っていないが、含む可能性は未確認
+      { contains: ["卵"], may: [], unknown: true },
+      { contains: [], may: ["乳"], unknown: false }, // お店が確認済み
     ]);
+    // 未確認（NULL）と、確認済みでなし（[]）を区別する
+    const steak = [{ itemId: "m1", qty: 1, options: { doneness: [1] } }];
+    const hit = async () => (await req("/api/orders", { method: "POST", body: validOrder({ allergies: ["卵"], lines: steak }) })).body.lines[0].allergyHits;
+    db.prepare("UPDATE items SET may_contain = NULL WHERE id = 'm1'").run();
+    assert.deepEqual(await hit(), { contains: [], may: [], unknown: true });
+    db.prepare("UPDATE items SET may_contain = '[]' WHERE id = 'm1'").run();
+    assert.equal(await hit(), null);
   } finally {
     db.prepare("UPDATE items SET may_contain = ? WHERE id = 'm1'").run(itemRow.may_contain);
   }
@@ -656,6 +666,14 @@ test("テーブルのカート：同じテーブルでメニューを開いて�
   assert.deepEqual(t5.got, []);
   assert.deepEqual(none.got, []);
   assert.deepEqual((await req("/api/tables/4/cart")).body.lines, []);
+});
+
+test("テーブルのカート：アレルギーは送ったスマホの分だけが注文に付く（選んだスマホには別に知らせる。B-044）", async () => {
+  const pasta = { itemId: "s1", options: { pastaSize: [0] } };
+  await req("/api/tables/11/cart", { method: "POST", body: { changes: [{ ...pasta, delta: 2 }], device: "phoneaaa" } });
+  const send = (over) => req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 11, sharedCart: true, lines: [{ ...pasta, qty: 1 }], ...over } });
+  assert.deepEqual((await send({ device: "phonebbb" })).body.allergies, [], "除外のないスマホから送ると付かない");
+  assert.deepEqual((await send({ device: "phoneaaa", allergies: ["卵"] })).body.allergies, ["卵"]);
 });
 
 test("テーブルのカート：2台が同じカートを注文しても、2回目は cart_changed で断り二重に注文しない", async () => {

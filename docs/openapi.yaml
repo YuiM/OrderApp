@@ -79,7 +79,7 @@ components:
           properties:
             adults: { type: integer }
             children: { type: integer }
-        allergies: { type: array, items: { type: string }, description: "お客様がキッチンに伝えたアレルギー（なければ空）。各品目の allergyHits に、その料理との重なり（contains・may）が入る" }
+        allergies: { type: array, items: { type: string }, description: "お客様がキッチンに伝えたアレルギー（なければ空）。各品目の allergyHits に、その料理との重なり（contains・may・unknown＝含む可能性が未確認）が入る" }
   parameters:
     PublicId:
       name: publicId

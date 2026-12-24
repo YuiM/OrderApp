@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS order_lines (
   unit_price   INTEGER NOT NULL,
   qty          INTEGER NOT NULL CHECK (qty > 0),
   done_at      TEXT,              -- キッチンがこの品目を作り終えた日時（B-009 段階2）
-  allergy_hits TEXT               -- JSON: 注文時点での、伝えたアレルギーとの重なり {contains, may}（B-044、v9）
+  allergy_hits TEXT               -- JSON: 注文時点での、伝えたアレルギーとの重なり {contains, may, unknown}（B-044、v9）
 );
 CREATE INDEX IF NOT EXISTS idx_lines_order ON order_lines (order_id);
 

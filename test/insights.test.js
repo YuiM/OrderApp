@@ -801,9 +801,23 @@ test("含む可能性：お店が未確認の料理を「なし」と見せず�
 
   const groups = { top: { choices: [{ name: "a" }, { name: "半熟卵", allergens: ["卵"] }] } };
   const dish = { allergens: ["乳"], mayContain: ["卵", "えび"], options: ["top"] };
-  assert.deepEqual(plain(hits(dish, {}, groups, ["卵", "乳"])), { contains: ["乳"], may: ["卵"] });
-  assert.deepEqual(plain(hits(dish, { top: [1] }, groups, ["卵", "乳"])), { contains: ["卵", "乳"], may: [] }, "オプションで使うなら「使っている」");
-  assert.deepEqual(plain(hits(dish, {}, groups, [])), { contains: [], may: [] });
+  assert.deepEqual(plain(hits(dish, {}, groups, ["卵", "乳"])), { contains: ["乳"], may: ["卵"], unknown: false });
+  assert.deepEqual(plain(hits(dish, { top: [1] }, groups, ["卵", "乳"])), { contains: ["卵", "乳"], may: [], unknown: false }, "オプションで使うなら「使っている」");
+  assert.deepEqual(plain(hits(dish, {}, groups, [])), { contains: [], may: [], unknown: false });
+  // お店が未確認（null）と、確認済みでなし（[]）を区別する。使っている食材だけなら未確認とは言わない
+  const with_ = (mayContain) => ({ ...dish, mayContain });
+  assert.equal(hits(with_(null), {}, groups, ["卵"]).unknown, true);
+  assert.equal(hits(with_([]), {}, groups, ["卵"]).unknown, false);
+  assert.equal(hits(with_(null), {}, groups, ["乳"]).unknown, false);
+  assert.equal(hits(with_(null), {}, groups, []).unknown, false);
+
+  // 知らないうちにテーブルのカートが減った（ほかのスマホが注文したかもしれない）
+  const { decreased } = ctx.allergyNote;
+  const a = { key: "a", qty: 2 };
+  assert.equal(decreased([a], []), true);
+  assert.equal(decreased([a], [{ key: "a", qty: 1 }]), true);
+  assert.equal(decreased([a], [{ key: "a", qty: 3 }, { key: "b", qty: 1 }]), false);
+  assert.equal(decreased([], [a]), false);
 
   const known = ["卵", "乳", "小麦"];
   assert.deepEqual(plain(forOrder(["乳", "卵"], "", known)), ["卵", "乳"]);
@@ -811,6 +825,12 @@ test("含む可能性：お店が未確認の料理を「なし」と見せず�
   const off = offKey(["乳", "卵"]);
   assert.equal(forOrder(["卵", "乳"], off, known), undefined, "「伝えない」は並び順によらない");
   assert.equal(tells(["卵", "乳", "小麦"], off), true, "食材を変えたら、もう一度「伝える」に戻る");
+  // 食材を足して戻しても・注文を送ったあとも「伝えない」が復活しないよう、画面側が印を消す
+  const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  for (const fn of ["function toggleAllergen(", "function excludeAllergens(", "async function placeOrder("]) {
+    const from = app.indexOf(fn);
+    assert.ok(from > 0 && app.slice(from, app.indexOf("\n  }\n", from)).includes('store.set("ts_allergy_off", "")'), fn);
+  }
   assert.equal(forOrder(["卵", "昔の食材"], "", known).length, 1, "店の一覧にない食材は送らない");
 
   const rs = [{ id: "water" }, { id: "allergy" }, { id: "bill" }];
@@ -825,7 +845,7 @@ test("アレルギーの伝達：部品の読み込み・文言・「含む可�
   assert.equal((await fetch(s.base + "/allergy-note.js")).status, 200);
   const i18n = {}; (await import("node:vm")).runInNewContext(fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8"), { window: i18n });
   for (const k of ["may.label", "may.unknown", "may.none", "may.warn", "tell.title", "tell.text", "tell.note", "tell.ask", "tell.open", "tell.label",
-    "tell.on", "tell.off", "tell.done", "err.allergies_invalid"]) {
+    "tell.on", "tell.off", "tell.shared", "may.unknownIn", "may.allItems", "may.warnSearch", "may.unknownSearch", "missed.ordered", "missed.maybe", "missed.ok", "tell.done", "err.allergies_invalid"]) {
     assert.ok(i18n.I18N.ja[k] && i18n.I18N.en[k], k);
   }
   const menu = await (await fetch(s.base + "/api/menu")).json();

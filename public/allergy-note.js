@@ -17,18 +17,20 @@
 
   /**
    * 料理（＋選んだオプション）と、お客様が除外中のアレルギーの重なり。
-   * 戻り値：{ contains: 使っている, may: 使っていないが含む可能性がある }
+   * 戻り値：{ contains: 使っている, may: 使っていないが含む可能性がある, unknown: 使っていない食材があり、含む可能性をお店が未確認 }
+   * 判定は server/service.js の allergyHits とそろえる
    */
   function hits(item, opts, groups, excluded) {
     const used = new Set(list(item?.allergens));
     for (const g of list(item?.options)) {
       for (const i of list(opts?.[g])) for (const a of list(groups?.[g]?.choices?.[i]?.allergens)) used.add(a);
     }
-    const ex = list(excluded);
-    return { contains: ex.filter((a) => used.has(a)), may: ex.filter((a) => !used.has(a) && list(item?.mayContain).includes(a)) };
+    const contains = list(excluded).filter((a) => used.has(a));
+    const rest = list(excluded).filter((a) => !used.has(a));
+    return { contains, may: rest.filter((a) => list(item?.mayContain).includes(a)), unknown: rest.length > 0 && mayState(item) === "unknown" };
   }
 
-  /** 「伝えない」を選んだときに残す印。食材の組み合わせごとなので、除外する食材を変えたら、もう一度「伝える」に戻る */
+  /** 「伝えない」を選んだときに残す印。食材を変えたとき・注文を送ったあとは app.js が消し、もう一度「伝える」に戻す */
   const offKey = (excluded) => [...list(excluded)].sort().join(",");
   const tells = (excluded, off) => list(excluded).length > 0 && off !== offKey(excluded);
 
@@ -44,5 +46,14 @@
     return list(excluded).length ? [...rs.filter((r) => r.id === "allergy"), ...rs.filter((r) => r.id !== "allergy")] : rs;
   }
 
-  root.allergyNote = { mayState, hits, offKey, tells, forOrder, sortReasons };
+  /**
+   * 知らないうちに（画面を消していた間など）、テーブルのカートの料理が減ったか。
+   * before：この端末が最後に知っていたカート、after：サーバーの今のカート（どちらも [{ key, qty }]）
+   */
+  function decreased(before, after) {
+    const now = new Map(list(after).map((c) => [c.key, c.qty]));
+    return list(before).some((c) => (now.get(c.key) || 0) < c.qty);
+  }
+
+  root.allergyNote = { decreased, mayState, hits, offKey, tells, forOrder, sortReasons };
 })(globalThis);

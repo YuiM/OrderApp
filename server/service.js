@@ -316,7 +316,10 @@ function parseAllergies(raw) {
   }
   return ALLERGENS.filter((a) => raw.includes(a));
 }
-/** 注文した料理（＋オプション）と、伝えたアレルギーの重なり。なければ null */
+/**
+ * 注文した料理（＋オプション）と、伝えたアレルギーの重なり。
+ * unknown は、使っていない食材について「含む可能性」をお店が未確認（may_contain が NULL）。どれもなければ null
+ */
 function allergyHits(item, options, groups, allergies) {
   if (!allergies.length) return null;
   const used = new Set(JSON.parse(item.allergens));
@@ -324,7 +327,8 @@ function allergyHits(item, options, groups, allergies) {
   const possible = item.may_contain == null ? [] : JSON.parse(item.may_contain);
   const contains = allergies.filter((a) => used.has(a));
   const may = allergies.filter((a) => !used.has(a) && possible.includes(a));
-  return contains.length || may.length ? { contains, may } : null;
+  const unknown = item.may_contain == null && contains.length < allergies.length;
+  return contains.length || may.length || unknown ? { contains, may, unknown } : null;
 }
 
 export const PARTY_MAX = 20;
