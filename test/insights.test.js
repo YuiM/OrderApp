@@ -866,3 +866,94 @@ test("「いま作るもの」は、アレルギーを伝えた注文の番号�
   const nos = Object.fromEntries(list.map((x) => [x.itemId, [...x.allergyNos]]));
   assert.deepEqual(nos, { s1: [11], p1: [] }, "できた品目・アレルギーのない注文は出さない");
 });
+
+// ---------------- キッチン：50件でも1画面に（B-070） ----------------
+async function tallyLib() {
+  const ctx = {};
+  (await import("node:vm")).runInNewContext(fs.readFileSync(new URL("../public/kitchen-tally.js", import.meta.url), "utf8"), ctx);
+  return ctx;
+}
+
+test("キッチンの短い書き方は、基本の量・サイズだけを省き、味・焼き加減と、違う選択は残す", async (t) => {
+  const s = await start(); t.after(s.close);
+  const groups = (await s.req("/api/kitchen/menu", { headers: staff })).body.optionGroups;
+  const short = (await tallyLib()).kitchenShortOptions;
+  const opt = (options, optionLabel) => short({ options, optionLabel }, groups);
+  assert.equal(opt({ pastaSize: [0], pastaTopping: [] }, "普通（100g）"), "");
+  assert.equal(opt({ pastaSize: [0], pastaTopping: [0, 2] }, "普通（100g） / パルミジャーノ追加 / 唐辛子"), "パルミジャーノ追加 / 唐辛子");
+  assert.equal(opt({ pastaSize: [1] }, "大盛り（150g）"), "大盛り（150g）");
+  assert.equal(opt({ coffeeTemp: [0] }, "ホット"), "");
+  assert.equal(opt({ doneness: [1] }, "ミディアムレア"), "ミディアムレア", "焼き加減は既定でも省かない");
+  assert.equal(opt({ gelatoFlavor: [0] }, "ピスタチオ"), "ピスタチオ", "味は既定でも省かない");
+  // 分からないときは省かない：メニューをまだ読めていない、注文のあとに名前や選択肢が変わった
+  assert.equal(short({ options: { pastaSize: [0] }, optionLabel: "普通（100g）" }, null), "普通（100g）");
+  assert.equal(opt({ pastaSize: [0] }, "普通（80g）"), "普通（80g）");
+  assert.equal(opt({ nakunatta: [0] }, "普通（100g）"), "普通（100g）");
+  assert.equal(short({}, groups), "");
+});
+
+test("「いま作るもの」は、合計はそのままで、基本と違う選択だけを内訳に出す", async (t) => {
+  const s = await start(); t.after(s.close);
+  const groups = (await s.req("/api/kitchen/menu", { headers: staff })).body.optionGroups;
+  const line = (qty, i, optionLabel) => ({ itemId: "s1", name: "カルボナーラ", qty, options: { pastaSize: [i] }, optionLabel });
+  const orders = [{ id: 1, status: "received", lines: [line(3, 0, "普通（100g）"), line(2, 1, "大盛り（150g）")] }];
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  const lib = await tallyLib();
+  const [c] = lib.kitchenTally(orders, groups);
+  assert.equal(c.total, 5);
+  assert.deepEqual(plain(c.options), [{ label: "大盛り（150g）", qty: 2 }]);
+  assert.equal(lib.kitchenTally(orders)[0].options.length, 2, "選択肢が分からないうちは全部出す");
+});
+
+test("詰めて表示でも、アレルギー・ご要望・お名前は隠さず、画面に出す文字を esc() に通す", () => {
+  const js = fs.readFileSync(new URL("../public/kitchen.js", import.meta.url), "utf8");
+  const dense = js.slice(js.indexOf("function denseTicket"), js.indexOf("const allergyBox"));
+  assert.match(dense, /\$\{allergyBox\(o\)\}/);
+  assert.match(dense, /esc\(o\.note\)/);
+  assert.match(dense, /esc\(o\.customerName\)/);
+  assert.match(dense, /esc\(o\.pickupTime\)/);
+  assert.match(dense, /partyLabel\(o\.party\)/);
+  assert.match(js, /esc\(opt\)/);
+});
+
+test("注文状況の料理の行は折り返す（見出しの行だけ折らない）。長い選択で金額が画面の外に出ないように", () => {
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  const rules = css.match(/^\.done-detail [^{]*\{[^}]*white-space: nowrap[^}]*\}/gm);
+  assert.equal(rules?.length, 1);
+  assert.match(rules[0], /^\.done-detail \.line\.info > span:first-child \{/);
+  const infos = js.split("\n").filter((l) => l.includes('class="line info'));
+  assert.equal(infos.length, 6);
+  assert.ok(infos.every((l) => !l.includes("lineName(l)")), "料理の行には付けない");
+});
+
+test("kitchen-fill：注文のあるサーバー・キー違いでは何も書かず、--mixed はテイクアウトとお名前も混ぜる", async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const script = fileURLToPath(new URL("../scripts/kitchen-fill.js", import.meta.url));
+  const s = await start({ trustProxy: true, hoursEnforced: false }); t.after(s.close);
+  const run = (...a) => new Promise((r) => execFile(process.execPath, [script, `--url=${s.base}`, ...a], (e, out, err) => r({ code: e?.code ?? 0, out: out + err })));
+  const all = async () => (await s.req("/api/kitchen/orders?scope=all", { headers: staff })).body;
+
+  const wrong = await run("--key=chigau-key-000000");
+  assert.equal(wrong.code, 2, wrong.out);
+  assert.equal((await all()).length, 0);
+
+  const ok = await run(`--key=${KEY}`, "--mixed", "--orders=12");
+  assert.equal(ok.code, 0, ok.out);
+  const first = await all();
+  assert.equal(first.length, 12);
+  assert.equal(first.filter((o) => o.status === "cooking").length, 6);
+  assert.ok(first.some((o) => o.mode === "takeout" && o.customerName));
+  assert.ok(first.some((o) => o.allergies.length) && first.some((o) => o.note) && first.some((o) => o.party?.children));
+
+  const again = await run(`--key=${KEY}`, "--orders=12");
+  assert.equal(again.code, 2, again.out);
+  assert.deepEqual((await all()).map((o) => [o.id, o.status]), first.map((o) => [o.id, o.status]), "2回目は何も変えない");
+
+  // 注文が前の日までのものだけでも、普段使いの DB とみなして書かない
+  s.db.prepare("UPDATE orders SET business_date = date('now', 'localtime', '-7 day')").run();
+  assert.equal((await all()).length, 0);
+  assert.equal((await run(`--key=${KEY}`, "--orders=12")).code, 2);
+  assert.equal((await all()).length, 0);
+});

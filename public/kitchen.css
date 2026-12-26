@@ -66,16 +66,18 @@ button { cursor: pointer; border: 0; background: none; }
 .board > .col { grid-row: 2; }
 
 /* いま作るもの（B-009）：新規受付と調理中の料理ごとの合計 */
-.tally { grid-row: 1; grid-column: 1 / -1; background: var(--panel); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
-.tally-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.tally { grid-row: 1; grid-column: 1 / -1; background: var(--panel); border-radius: var(--radius); padding: 6px 12px 10px; min-width: 0; }
+.tally-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.tally-head strong { white-space: nowrap; }
 .tally-sub { color: var(--muted); font-size: 12px; }
-.tally-list { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; max-height: 176px; overflow-y: auto; }
-.tally-chip { display: grid; grid-template-columns: auto auto; column-gap: 10px; align-items: baseline; text-align: left; background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 6px 12px; min-height: 44px; cursor: pointer; }
+/* 数を左にそろえ、注文カードの「×2 料理名」と同じ読み方にする。50件・20品でも全部見える高さ（B-070） */
+.tally-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; max-height: 42vh; overflow-y: auto; }
+.tally-chip { display: grid; grid-template-columns: minmax(34px, auto) 1fr; column-gap: 8px; align-items: center; align-content: center; text-align: left; background: var(--card); border: 2px solid var(--line); border-radius: 10px; padding: 1px 8px; min-height: 44px; cursor: pointer; }
 .tally-chip.on { border-color: var(--yellow); background: #4a3f22; }
-.tally-name { font-weight: 700; font-size: 15px; }
-.tally-qty { font-size: 20px; color: var(--yellow); font-variant-numeric: tabular-nums; }
-.tally-split, .tally-opt { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
-.tally-opt { color: var(--orange); }
+.tally-name { font-weight: 700; font-size: 14px; line-height: 1.25; }
+.tally-qty { font-size: 19px; line-height: 1.25; color: var(--yellow); font-variant-numeric: tabular-nums; }
+.tally-opt { grid-column: 2; color: var(--orange); font-size: 12px; line-height: 1.3; }
+.dense-btn[aria-pressed="true"] { background: var(--yellow); border-color: var(--yellow); color: #1e1b1a; }
 .ticket.dim { opacity: .35; }
 .ticket.match { box-shadow: 0 0 0 2px var(--yellow); }
 .t-lines li.hit { background: #4a3f22; border-radius: 6px; margin: 0 -4px; padding: 0 4px; }
@@ -109,7 +111,7 @@ button { cursor: pointer; border: 0; background: none; }
 .t-allergy b { font-size: 18px; }
 .t-allergy small { display: block; font-size: 13px; line-height: 1.4; }
 .t-lines .l-allergy { display: block; width: fit-content; margin-top: 2px; padding: 1px 8px; border-radius: 6px; background: #ffd9d2; color: #5c1006; font-size: 13px; font-weight: 700; }
-.tally-allergy { grid-column: 1 / -1; justify-self: start; margin-top: 2px; padding: 0 8px; border-radius: 6px; background: #ffd9d2; color: #5c1006; font-size: 12px; font-weight: 700; }
+.tally-allergy { grid-column: 1 / -1; justify-self: start; margin: 1px 0; padding: 0 8px; border-radius: 6px; background: #ffd9d2; color: #5c1006; font-size: 12px; font-weight: 700; }
 .t-lines { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
 .t-lines li { display: flex; gap: 8px; font-size: 16px; }
 .t-lines .q { font-weight: 800; min-width: 30px; color: var(--yellow); }
@@ -130,6 +132,26 @@ button { cursor: pointer; border: 0; background: none; }
 .t-note { background: #4a3a1f; color: #ffe3a8; border-radius: 8px; padding: 6px 10px; font-size: 13px; margin-bottom: 10px; }
 .t-actions { display: flex; gap: 8px; align-items: center; }
 .t-actions .kbtn:not(.link) { flex: 1; padding: 12px; font-size: 15px; }
+
+/* 詰めて表示（B-070）：番号・テーブル・進める操作を1行に、品目は入るだけ横に並べる */
+/* 作る前と作っている列を広く取る。提供待ちは運ぶだけなので狭くてよい */
+@media (min-width: 600px) { .board.is-dense.is-dense { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); } }
+.ticket.dense { padding: 6px 10px 8px; }
+.dense .t-head { align-items: center; gap: 6px; }
+.dense .t-open { display: flex; align-items: center; gap: 2px; min-width: 44px; min-height: 44px; margin-left: -4px; padding: 0 4px; border-radius: 8px; color: var(--muted); }
+.dense .t-no { font-size: 22px; color: var(--text); }
+.dense .t-where { padding: 2px 6px; }
+.dense .elapsed { margin-left: 0; white-space: nowrap; }
+.dense .t-progress { margin-left: 0; white-space: nowrap; }
+.dense .t-head .kbtn { margin-left: auto; min-height: 44px; padding: 4px 12px; font-size: 14px; white-space: nowrap; }
+.dense .t-lines { display: flex; flex-wrap: wrap; margin: 2px 0 0; gap: 0 6px; }
+.dense .t-lines li { max-width: 100%; }
+.dense .t-lines .line-btn { width: auto; gap: 5px; margin: 0 0 0 -4px; padding: 0 4px; }
+.dense .t-lines li { gap: 5px; font-size: 14.5px; line-height: 1.3; }
+.dense .t-lines .check { width: 20px; height: 20px; }
+.dense .t-lines .q { min-width: 0; }
+.dense .t-allergy { margin-top: 2px; padding: 4px 8px; }
+.dense .t-note { margin: 4px 0 0; padding: 4px 8px; }
 
 /* Items */
 .hint { color: var(--muted); margin: 0 0 12px; font-size: 13px; }
@@ -219,6 +241,21 @@ button { cursor: pointer; border: 0; background: none; }
 }
 .ktoast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* タブレット横向き（1024px など）：ヘッダーを1段にして、注文に高さを回す */
+@media (min-width: 861px) and (max-width: 1180px) {
+  .k-header { flex-wrap: nowrap; padding: 6px 12px; gap: 8px; }
+  .k-brand strong, .k-sub { display: none; }
+  .k-tab { padding: 7px 10px; }
+  .k-right { gap: 8px; }
+  .k-right .kbtn { white-space: nowrap; }
+  .conn.ok span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .conn span { white-space: nowrap; }
+  .k-main { padding: 10px 12px; }
+  .board { gap: 10px; }
+  .col h2 { padding: 8px 12px; }
+  .col-body { padding: 8px; gap: 8px; }
+}
+
 /* スマホ幅：列を横スワイプで切り替え */
 @media (max-width: 860px) {
   .k-header { gap: 8px; padding: 8px 12px; }
@@ -230,15 +267,17 @@ button { cursor: pointer; border: 0; background: none; }
   .board { grid-template-columns: repeat(3, 86%); overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -12px; padding: 0 12px; }
   .col { scroll-snap-align: start; }
   .tally { position: sticky; left: 0; width: calc(100vw - 24px); }
-  .tally-list { flex-wrap: nowrap; overflow-x: auto; }
+  .tally-list { display: flex; overflow-x: auto; }
   .tally-chip { flex: none; }
+  .tally-head { flex-wrap: wrap; }
 }
 
 /* タブレット縦向き（768px など）：3列を横に並べたまま、1画面で全部の列が見えるようにする */
 @media (min-width: 600px) and (max-width: 860px) {
   .board { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; overflow-x: visible; scroll-snap-type: none; margin: 0; padding: 0; }
   .tally { position: static; width: auto; }
-  .tally-list { flex-wrap: wrap; overflow-x: visible; }
+  .tally-list { display: grid; }
+  .tally-head { flex-wrap: nowrap; }
   .col h2 { padding: 10px; font-size: 14px; }
   .col-body { padding: 8px; gap: 8px; }
   .ticket { padding: 10px; }
@@ -247,4 +286,9 @@ button { cursor: pointer; border: 0; background: none; }
   .t-lines li { font-size: 15px; }
   .t-actions { flex-wrap: wrap; }
   .t-actions .kbtn:not(.link) { padding: 10px 8px; font-size: 14px; }
+  .ticket.dense { padding: 4px 8px 6px; }
+  .dense .t-head { gap: 4px; }
+  .dense .t-no { font-size: 20px; }
+  .dense .t-where { padding: 2px 4px; font-size: 13px; }
+  .dense .t-head .kbtn { padding: 4px 7px; font-size: 13px; }
 }

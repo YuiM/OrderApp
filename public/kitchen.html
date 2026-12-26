@@ -34,6 +34,7 @@
         <button class="k-tab" data-tab="history" role="tab" aria-selected="false">本日の注文</button>
       </nav>
       <div class="k-right">
+        <button type="button" class="kbtn small dense-btn" id="denseBtn" aria-pressed="false" title="注文カードを詰めて、1画面に多く出す">詰めて表示</button>
         <button class="kbtn small ordering-btn" id="orderingBtn">🟢 注文受付中</button>
         <span class="conn" id="conn" title="接続状態" role="status"><i></i><span>接続中</span></span>
         <span class="clock" id="clock"></span>
@@ -49,7 +50,7 @@
       <!-- 注文ボード -->
       <section id="boardTab" class="board">
         <div class="tally" id="tally" aria-label="いま作るもの（新規受付と調理中の合計）" hidden>
-          <div class="tally-head"><strong>いま作るもの</strong><span class="tally-sub">新規受付＋調理中の合計。押すと、その料理の注文だけを目立たせます</span></div>
+          <div class="tally-head"><strong>いま作るもの <span id="tallyCount"></span></strong><span class="tally-sub" id="tallySub"></span></div>
           <div class="tally-list" id="tallyList"></div>
         </div>
         <div class="col" data-col="received">
