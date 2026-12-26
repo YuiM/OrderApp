@@ -10,7 +10,7 @@ description: OrderApp のお客様画面を、iOS シミュレータ（iPhone 17
 ## 1. 準備
 
 1. テスト用サーバーを一時フォルダの DB・3117 番で起動する（[persona-test](../persona-test/SKILL.md) の「1. 準備」と同じ。呼び出し元がすでに起動していればそれを使う）。シミュレータからは Mac の `localhost` にそのまま届く
-2. `mcp__Claude_Code_iOS_Simulator__control` の `attach` を **device を指定せず**に呼ぶ（ユーザーが見られるようにパネルを開く）。iPhone 17 Pro しかない場合はそれを使う
+2. `mcp__Claude_Code_iOS_Simulator__control` の `attach` を、**`device` に `iPhone 17 Pro` を指定して**呼ぶ（ほかの機種が起動していると既定が変わるため）
 3. **シミュレータは他のセッションと共有している。** 画面に自分が開いていないアプリやページが出ていたら、他のセッションが使っている。操作をやめて「他のセッションがシミュレータを使っているので後回しにした」と報告に書き、このスキルを飛ばす（ユーザーが「再開」と言ったら続ける）
 
 ## 2. 見るところ

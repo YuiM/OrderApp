@@ -329,6 +329,9 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 .cart-row { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
 .cart-row .qty { padding: 2px; }
 .cart-row .qty-btn { width: 34px; height: 34px; font-size: 18px; }
+/* 見た目は小さいまま、押せる範囲を 44px に広げる（B-075） */
+.cart-row .qty-btn, .upsell-add { position: relative; }
+.cart-row .qty-btn::after, .upsell-add::after { content: ""; position: absolute; inset: -5px; }
 .cart-row .qty span { min-width: 24px; font-size: 15px; }
 .section-title { font-size: 16px; margin: 0 0 10px; }
 .field { display: block; margin-bottom: 12px; }
@@ -381,6 +384,8 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 .done-detail { text-align: left; font-size: 14px; }
 .done-detail .line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .done-detail .line span:first-child { min-width: 0; }
+/* 「お会計」などの見出しは、右の文が長くても折らない（B-074）。料理の行（数が strong）は今までどおり折り返す */
+.done-detail .line:not(:has(strong)) > span:first-child { flex: none; white-space: nowrap; }
 
 /* 注文前の確認シート */
 .confirm-detail { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 15px; }
