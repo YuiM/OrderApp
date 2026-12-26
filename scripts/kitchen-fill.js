@@ -9,7 +9,7 @@
 //                 （既定はすべて既定の選択だけ。数字を前の週と比べるときはこちら）
 //
 // サーバーは新しい一時フォルダの DB と TRUST_PROXY=true・ORDER_HOURS=off で起動しておく（1件ごとに別のお客様として送るため）。
-// 本番の店舗では実行しないこと（注文が実際に入る）。
+// 本番の店舗では実行しないこと（注文が実際に入る）。過去30日に注文が1件でもあるサーバーとキー違いでは、何も書かずに止まる。
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
   const [k, ...v] = a.replace(/^--/, "").split("=");
@@ -33,6 +33,21 @@ async function call(method, path, body, headers = {}) {
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(`${method} ${path} が ${res.status}：${data?.error || ""}`);
   return data;
+}
+
+const staff = { "X-Kitchen-Key": KEY };
+// 書き込む前に確かめる：キーが合っているか、注文が1件もない新しい DB か（本物の注文を「調理中」に変えないため）
+try {
+  // 一覧は営業日ごとなので、きょうの前後と過去30日を見る（開店前の、きょうの注文がまだない普段の DB にも書かない）
+  for (let ago = -1; ago <= 30; ago++) {
+    const d = new Date(Date.now() - ago * 86400000);
+    const date = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+    if ((await call("GET", `/api/kitchen/orders?scope=all&date=${date}`, undefined, staff)).length) {
+      throw new Error(`すでに注文が入っています（${date}）。新しい一時フォルダの DB で起動し直してください`);
+    }
+  }
+} catch (e) {
+  console.error(`何も書き込まずに止めました：${e.message}`); process.exit(2);
 }
 
 const menu = await call("GET", "/api/menu");
@@ -62,6 +77,11 @@ function order(k) {
     if (k % 5 === 0) o.allergies = ["卵", "乳"];
     if (k % 7 === 0) o.note = "取り分けたいので、お皿を2枚お願いします";
     if (k % 6 === 0) o.party = { adults: 2, children: 1 };
+    if (k % 8 === 3) {
+      delete o.tableNo;
+      delete o.party;
+      Object.assign(o, { mode: "takeout", pickupTime: "できあがり次第", customerName: "長谷川" });
+    }
   }
   return o;
 }
@@ -69,7 +89,6 @@ function order(k) {
 for (let k = 0; k < ORDERS; k++) {
   await call("POST", "/api/orders", order(k), { "X-Forwarded-For": `10.0.${k >> 8}.${k & 255}` });
 }
-const staff = { "X-Kitchen-Key": KEY };
 const active = (await call("GET", "/api/kitchen/orders?scope=active", undefined, staff)).sort((a, b) => a.id - b.id);
 for (const o of active.slice(0, Math.floor(active.length / 2))) await call("PATCH", `/api/kitchen/orders/${o.id}`, { status: "cooking" }, staff);
 

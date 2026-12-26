@@ -915,3 +915,45 @@ test("詰めて表示でも、アレルギー・ご要望・お名前は隠さ�
   assert.match(dense, /partyLabel\(o\.party\)/);
   assert.match(js, /esc\(opt\)/);
 });
+
+test("注文状況の料理の行は折り返す（見出しの行だけ折らない）。長い選択で金額が画面の外に出ないように", () => {
+  const js = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const css = fs.readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  const rules = css.match(/^\.done-detail [^{]*\{[^}]*white-space: nowrap[^}]*\}/gm);
+  assert.equal(rules?.length, 1);
+  assert.match(rules[0], /^\.done-detail \.line\.info > span:first-child \{/);
+  const infos = js.split("\n").filter((l) => l.includes('class="line info'));
+  assert.equal(infos.length, 6);
+  assert.ok(infos.every((l) => !l.includes("lineName(l)")), "料理の行には付けない");
+});
+
+test("kitchen-fill：注文のあるサーバー・キー違いでは何も書かず、--mixed はテイクアウトとお名前も混ぜる", async (t) => {
+  const { execFile } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const script = fileURLToPath(new URL("../scripts/kitchen-fill.js", import.meta.url));
+  const s = await start({ trustProxy: true, hoursEnforced: false }); t.after(s.close);
+  const run = (...a) => new Promise((r) => execFile(process.execPath, [script, `--url=${s.base}`, ...a], (e, out, err) => r({ code: e?.code ?? 0, out: out + err })));
+  const all = async () => (await s.req("/api/kitchen/orders?scope=all", { headers: staff })).body;
+
+  const wrong = await run("--key=chigau-key-000000");
+  assert.equal(wrong.code, 2, wrong.out);
+  assert.equal((await all()).length, 0);
+
+  const ok = await run(`--key=${KEY}`, "--mixed", "--orders=12");
+  assert.equal(ok.code, 0, ok.out);
+  const first = await all();
+  assert.equal(first.length, 12);
+  assert.equal(first.filter((o) => o.status === "cooking").length, 6);
+  assert.ok(first.some((o) => o.mode === "takeout" && o.customerName));
+  assert.ok(first.some((o) => o.allergies.length) && first.some((o) => o.note) && first.some((o) => o.party?.children));
+
+  const again = await run(`--key=${KEY}`, "--orders=12");
+  assert.equal(again.code, 2, again.out);
+  assert.deepEqual((await all()).map((o) => [o.id, o.status]), first.map((o) => [o.id, o.status]), "2回目は何も変えない");
+
+  // 注文が前の日までのものだけでも、普段使いの DB とみなして書かない
+  s.db.prepare("UPDATE orders SET business_date = date('now', 'localtime', '-7 day')").run();
+  assert.equal((await all()).length, 0);
+  assert.equal((await run(`--key=${KEY}`, "--orders=12")).code, 2);
+  assert.equal((await all()).length, 0);
+});

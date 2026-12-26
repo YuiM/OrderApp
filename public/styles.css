@@ -384,8 +384,8 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 .done-detail { text-align: left; font-size: 14px; }
 .done-detail .line { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .done-detail .line span:first-child { min-width: 0; }
-/* 「お会計」などの見出しは、右の文が長くても折らない（B-074）。料理の行（数が strong）は今までどおり折り返す */
-.done-detail .line:not(:has(strong)) > span:first-child { flex: none; white-space: nowrap; }
+/* 「お会計」などの見出しは、右の文が長くても折らない（B-074）。料理の行には付けない（選択が長いと、金額が画面の外に出る） */
+.done-detail .line.info > span:first-child { flex: none; white-space: nowrap; }
 
 /* 注文前の確認シート */
 .confirm-detail { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: 15px; }
