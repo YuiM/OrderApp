@@ -1250,12 +1250,12 @@
 
     renderCancel();
     $("#doneDetail").innerHTML = `
-      <div class="line"><span>${t(o.mode === "eatin" ? "d.eatin" : "d.takeout")}</span><span>${o.mode === "eatin" ? esc(t("d.table", { n: o.tableNo })) : esc(t("d.pickup", { t: o.pickupTime === "できあがり次第" && EN() ? "ASAP" : o.pickupTime }))}</span></div>
-      <div class="line"><span>${t("d.time")}</span><span>${hm(created)}</span></div>
-      <div class="line"><span>${t("d.bill")}</span><span>${t(cancelled ? "d.billCancelled" : o.settledAt ? "d.settled" : o.mode === "eatin" ? "d.billEatin" : "d.billTakeout")}</span></div>
-      ${o.customerName ? `<div class="line"><span>${t("d.name")}</span><span>${esc(t("d.honorific", { name: o.customerName }))}</span></div>` : ""}
-      ${o.allergies?.length ? `<div class="line allergy-line"><span>${esc(t("tell.label"))}</span><span>${esc(t("tell.done", { list: alList(o.allergies) }))}</span></div>` : ""}
-      ${o.note ? `<div class="line"><span>${t("d.note")}</span><span>${esc(o.note)}</span></div>` : ""}
+      <div class="line info"><span>${t(o.mode === "eatin" ? "d.eatin" : "d.takeout")}</span><span>${o.mode === "eatin" ? esc(t("d.table", { n: o.tableNo })) : esc(t("d.pickup", { t: o.pickupTime === "できあがり次第" && EN() ? "ASAP" : o.pickupTime }))}</span></div>
+      <div class="line info"><span>${t("d.time")}</span><span>${hm(created)}</span></div>
+      <div class="line info"><span>${t("d.bill")}</span><span>${t(cancelled ? "d.billCancelled" : o.settledAt ? "d.settled" : o.mode === "eatin" ? "d.billEatin" : "d.billTakeout")}</span></div>
+      ${o.customerName ? `<div class="line info"><span>${t("d.name")}</span><span>${esc(t("d.honorific", { name: o.customerName }))}</span></div>` : ""}
+      ${o.allergies?.length ? `<div class="line info allergy-line"><span>${esc(t("tell.label"))}</span><span>${esc(t("tell.done", { list: alList(o.allergies) }))}</span></div>` : ""}
+      ${o.note ? `<div class="line info"><span>${t("d.note")}</span><span>${esc(o.note)}</span></div>` : ""}
       <hr style="border:0;border-top:1px dashed var(--line);margin:8px 0">
       ${o.lines.map((l, i) => { const op = lineOpts(l); const ok = showDone && l.done; return `<div class="line${ok ? " line-done" : ""}"><span>${l.emoji || ""} ${esc(lineName(l))} ×${l.qty}${ok ? ` <span class="done-badge">${esc(t("done.lineDone"))}</span>` : ""}${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}${canAgain(l) ? `<br><button class="again-btn" type="button" data-again="${i}" aria-label="${esc(t("again.a11y", { name: lineName(l), n: l.qty }))}">${esc(t("again.btn"))}</button>` : ""}</span><span>${yen(l.unitPrice * l.qty)}</span></div>`; }).join("")}
       <div class="line" style="font-weight:800;font-size:16px;margin-top:6px"><span>${t("d.total")}</span><span${cancelled ? ' style="text-decoration:line-through;opacity:.6"' : ""}>${yen(o.total)}</span></div>`;

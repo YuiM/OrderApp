@@ -24,6 +24,9 @@
     bills: [],
     calls: [],
     cancels: [], // お客様が取り消した注文の知らせ（スタッフが「確認」を押すまで残す。B-033）
+    groups: null, // 選択肢の一覧（基本の選択を省くため。読めないうちは省かずに全部書く。B-070）
+    dense: store.get("ts_kitchen_dense", "off") === "on", // 注文カードを詰めて表示する（この端末だけの設定）
+    open: new Set(), // 詰めて表示のとき、くわしく開いている注文の id
     focus: null, // 「いま作るもの」で選んだ料理（itemId）。その料理を含む注文だけを目立たせる
   };
   let es = null;
@@ -60,7 +63,7 @@
     $("#loginView").hidden = true;
     $("#kitchenView").hidden = false;
     $("#keyInput").value = "";
-    await Promise.all([loadActive(), loadOrdering(), loadBills(), loadCalls()]);
+    await Promise.all([loadGroups(), loadActive(), loadOrdering(), loadBills(), loadCalls()]);
     connect();
   }
   function showLogin(msg = "") {
@@ -220,6 +223,13 @@
     } catch (e) { report(e); }
   }
 
+  async function loadGroups() {
+    try {
+      state.groups = (await api("/api/kitchen/menu")).optionGroups;
+      renderBoard();
+    } catch (e) { report(e); }
+  }
+
   const NEXT = {
     received: { to: "cooking", label: "調理開始", cls: "go-cooking" },
     cooking: { to: "ready", label: "できあがり", cls: "go-ready" },
@@ -243,10 +253,12 @@
   }
 
   // 品目の1行。新規受付・調理中のあいだは、押すとその品目だけ「できた」になる（B-009 段階2）
-  function lineRow(o, l) {
+  // short：詰めて表示。基本の選択を省く（読み上げの名前には全部入れる）
+  function lineRow(o, l, short = false) {
     const hit = state.focus != null && (l.itemId || l.name) === state.focus ? "hit" : "";
     const hitNote = hitText(l); // 中の文字は esc() 済み
-    const body = `<span class="q">×${l.qty}</span><span class="l-name">${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}${hitNote ? `<span class="l-allergy">⚠️ ${hitNote}</span>` : ""}</span>`;
+    const opt = short ? window.kitchenShortOptions(l, state.groups) : l.optionLabel;
+    const body = `<span class="q">×${l.qty}</span><span class="l-name">${esc(l.name)}${opt ? `<span class="o">${esc(opt)}</span>` : ""}${hitNote ? `<span class="l-allergy">⚠️ ${hitNote}</span>` : ""}</span>`;
     const done = !!l.doneAt;
     if (o.status === "ready" || l.id == null) return `<li class="${hit} ${done ? "done" : ""}">${body}</li>`;
     const label = esc(l.name) + (l.optionLabel ? `（${esc(l.optionLabel)}）` : "") + ` ×${Number(l.qty)}` + (hitNote ? `、注意：${hitNote}` : "");
@@ -289,6 +301,27 @@
     return ` <span class="t-party${c ? " kids" : ""}">👥 大人${a}${c ? `・<b>子ども${c}</b>` : ""}</span>`;
   }
 
+  // 詰めて表示の1件（B-070）。間違えると困るもの（アレルギー・ご要望・お子さま・お名前）は隠さない。
+  // 取消・戻す・大人の人数・注文の時刻は、番号を押して開くと出る
+  function denseTicket(o, { cls, mins, target, next }) {
+    const where = o.mode === "eatin"
+      ? `<span class="t-where">${Number(o.tableNo)}番</span>`
+      : `<span class="t-where takeout">🛍 ${esc(o.pickupTime)}</span>`;
+    const kids = Number(window.party.kitchenCounts(o.party)?.children) || 0;
+    const doneCount = o.status === "ready" ? 0 : o.lines.filter((l) => l.doneAt).length;
+    const meta = [o.customerName ? `${esc(o.customerName)} 様` : "", kids ? partyLabel(o.party) : ""].filter(Boolean).join(" ");
+    return `<article class="ticket dense ${cls}" aria-label="注文 ${pad(o.orderNo)}">
+      <div class="t-head"><button type="button" class="t-open" data-open="${Number(o.id)}" aria-expanded="false" aria-label="注文 ${pad(o.orderNo)} をくわしく見る（取消・戻す）"><span class="t-no">${pad(o.orderNo)}</span><span aria-hidden="true">▾</span></button>${where}
+        <span class="elapsed" title="目安${target}分">${mins}分</span>${doneCount ? `<span class="t-progress">${doneCount}/${o.lines.length}品</span>` : ""}
+        <button class="kbtn ${next.cls}" data-id="${o.id}" data-to="${next.to}">${next.label}</button></div>
+      ${meta ? `<div class="t-meta">${meta}</div>` : ""}
+      ${allergyBox(o)}
+      <ul class="t-lines">${o.lines.map((l) => lineRow(o, l, true)).join("")}</ul>
+      ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
+    </article>`;
+  }
+  const allergyBox = (o) => (o.allergies?.length ? `<div class="t-allergy" role="note">⚠️ アレルギー：<b>${alJoin(o.allergies)}</b>${unknownText(o)}</div>` : "");
+
   function ticket(o) {
     const mins = Math.floor((Date.now() - new Date(o.createdAt)) / 60000);
     const target = o.estimatedMinutes ?? 15; // 注文時にお客様へ伝えた目安を過ぎたら強調
@@ -299,13 +332,16 @@
     const next = NEXT[o.status];
     const hasFocus = state.focus != null && o.lines.some((l) => (l.itemId || l.name) === state.focus);
     const focusCls = state.focus == null ? "" : hasFocus ? "match" : "dim";
-    return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""} ${focusCls}" aria-label="注文 ${pad(o.orderNo)}">
+    const cls = `${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""} ${focusCls}`;
+    if (state.dense && !state.open.has(o.id)) return denseTicket(o, { cls, mins, target, next });
+    return `<article class="ticket ${cls}" aria-label="注文 ${pad(o.orderNo)}">
       <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}${progress(o)}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
       ${o.customerName || o.party ? `<div class="t-meta">${o.customerName ? `${esc(o.customerName)} 様` : ""}${partyLabel(o.party)}</div>` : ""}
-      ${o.allergies?.length ? `<div class="t-allergy" role="note">⚠️ アレルギー：<b>${alJoin(o.allergies)}</b>${unknownText(o)}</div>` : ""}
+      ${allergyBox(o)}
       <ul class="t-lines">${o.lines.map((l) => lineRow(o, l)).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">
+        ${state.dense ? `<button type="button" class="kbtn link" data-open="${Number(o.id)}" aria-expanded="true">閉じる</button>` : ""}
         ${BACK[o.status] ? `<button class="kbtn link" data-id="${o.id}" data-to="${BACK[o.status]}">戻す</button>` : ""}
         ${o.status !== "ready" && !o.settledAt ? `<button class="kbtn link" data-id="${o.id}" data-to="cancelled" data-confirm="1">取消</button>` : ""}
         <button class="kbtn ${next.cls}" data-id="${o.id}" data-to="${next.to}">${next.label}</button>
@@ -315,20 +351,26 @@
 
   // 「いま作るもの」：新規受付と調理中を料理ごとに合計する（B-009）。数えるのは kitchen-tally.js
   function renderTally() {
-    const list = window.kitchenTally ? window.kitchenTally([...state.orders.values()]) : [];
+    const list = window.kitchenTally ? window.kitchenTally([...state.orders.values()], state.groups) : [];
     if (state.focus != null && !list.some((t) => t.itemId === state.focus)) state.focus = null; // その料理が無くなったら解除
     $("#tally").hidden = list.length === 0;
     $("#tallyList").innerHTML = list.map((t) => {
       const on = t.itemId === state.focus;
-      const split = [t.received ? `新規${t.received}` : "", t.cooking ? `調理中${t.cooking}` : ""].filter(Boolean).join("・");
       const opts = t.options.length ? `<span class="tally-opt">${t.options.map((x) => `${esc(x.label)} ×${x.qty}`).join("／")}</span>` : "";
       return `<button type="button" class="tally-chip ${on ? "on" : ""}" data-tally="${esc(t.itemId)}" aria-pressed="${on}">
-        <span class="tally-name">${esc(t.emoji)} ${esc(t.name)}</span><b class="tally-qty">×${t.total}</b>
-        <span class="tally-split">${split}</span>${opts}${t.allergyNos.length ? `<span class="tally-allergy">⚠️ アレルギー No.${t.allergyNos.map((n) => esc(pad(n))).join("・")}</span>` : ""}</button>`;
+        <b class="tally-qty">×${t.total}</b><span class="tally-name">${esc(t.name)}</span>${opts}${t.allergyNos.length ? `<span class="tally-allergy">⚠️ アレルギー No.${t.allergyNos.map((n) => esc(pad(n))).join("・")}</span>` : ""}</button>`;
     }).join("");
+    $("#tallyCount").textContent = `${list.length}品`; // 全部見えていないときに気づけるように
+    // 見出しの横：ふだんは読み方、料理を選んだら新規と調理中の内訳
+    const f = list.find((t) => t.itemId === state.focus);
+    $("#tallySub").textContent = f
+      ? `${f.name}：新規受付 ${f.received}・調理中 ${f.cooking}（もう一度押すと解除）`
+      : "オレンジ色は、基本（普通・レギュラー・ホットなど）と違う注文。料理を押すと、その注文だけを目立たせます";
   }
 
   function renderBoard() {
+    $("#denseBtn").setAttribute("aria-pressed", String(state.dense));
+    $("#boardTab").classList.toggle("is-dense", state.dense);
     renderTally();
     const groups = { received: [], cooking: [], ready: [] };
     for (const o of state.orders.values()) groups[o.status]?.push(o);
@@ -522,6 +564,7 @@
       t.setAttribute("aria-selected", String(on));
     });
     for (const id of ["board", "bills", "items", "history"]) $(`#${id}Tab`).hidden = tab !== id;
+    $("#denseBtn").hidden = tab !== "board"; // 注文の画面だけの操作
     if (tab === "bills") { renderBills(); loadBills(); }
     if (tab === "items") loadItems();
     if (tab === "history") loadHistory();
@@ -546,6 +589,12 @@
     if (state.sound) chime();
   };
   $("#soundBtn").textContent = state.sound ? "🔔 ON" : "🔕 OFF";
+  $("#denseBtn").onclick = () => {
+    state.dense = !state.dense;
+    state.open.clear();
+    store.set("ts_kitchen_dense", state.dense ? "on" : "off");
+    renderBoard();
+  };
   $$(".k-tab").forEach((t) => (t.onclick = () => switchTab(t.dataset.tab)));
   document.addEventListener("click", (e) => {
     const ln = e.target.closest("button[data-line]");
@@ -558,6 +607,13 @@
     if (c) return handleCall(c);
     const t = e.target.closest("button[data-tally]");
     if (t) { state.focus = state.focus === t.dataset.tally ? null : t.dataset.tally; return renderBoard(); }
+    const op = e.target.closest("button[data-open]");
+    if (op) {
+      const id = Number(op.dataset.open);
+      state.open.has(id) ? state.open.delete(id) : state.open.add(id);
+      renderBoard();
+      return document.querySelector(`button[data-open="${id}"]`)?.focus(); // 描き直しでフォーカスを失わないように
+    }
     const a = e.target.closest("button[data-cancel-ack]");
     if (a) { state.cancels = state.cancels.filter((x) => x.key !== a.dataset.cancelAck); return renderCancels(); }
   });
