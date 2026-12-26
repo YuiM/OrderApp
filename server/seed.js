@@ -29,6 +29,8 @@ export const CALL_REASONS = [
   { id: "cutlery", name: "取り皿・カトラリー", en: "Plates & cutlery", emoji: "🍴" },
   // お子さま連れ（人数でお子さまを選んだテーブル）にだけ、先頭に出す（B-045）
   { id: "kids", name: "お子さま用の食器・いす", en: "Kids' plates & high chair", emoji: "🧒", kidsOnly: true },
+  // 「含む可能性」は料理の画面だけでは確かめきれないので、注文の前にスタッフへ（B-044）
+  { id: "allergy", name: "アレルギーの相談", en: "Allergy question", emoji: "⚠️" },
   { id: "order", name: "注文の相談", en: "Help with ordering", emoji: "💬" },
   { id: "bill", name: "お会計", en: "The bill", emoji: "🧾" },
   { id: "other", name: "その他", en: "Something else", emoji: "🙋" },
@@ -256,4 +258,9 @@ const ITEM_ALLERGENS = {
   wi1: [], wi2: ["乳", "小麦"], wi3: ["卵", "乳", "小麦"], wi4: ["乳"], wi5: ["卵", "乳", "小麦"], wi6: [],
 };
 
-export const ITEMS = ITEM_LIST.map((it) => ({ ...it, allergens: ITEM_ALLERGENS[it.id] ?? [] }));
+// 「含む可能性」（同じ油・器具を使うなどで、混ざることがある食材。B-044）。例：a5: ["かに"]
+// 書いていない料理は「お店で未確認」と表示する。確認して何もなかった料理は [] と書く。
+// ※ お店が調理の手順を確かめるまで、推測で書かないこと（誤った表示は健康被害につながる）。
+const ITEM_MAY_CONTAIN = {};
+
+export const ITEMS = ITEM_LIST.map((it) => ({ ...it, allergens: ITEM_ALLERGENS[it.id] ?? [], mayContain: ITEM_MAY_CONTAIN[it.id] ?? null }));

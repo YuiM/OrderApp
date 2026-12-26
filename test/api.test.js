@@ -374,6 +374,9 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     old.exec("ALTER TABLE orders DROP COLUMN party_adults");
     old.exec("ALTER TABLE orders DROP COLUMN party_children");
     old.exec("DROP TABLE table_cart_lines");
+    old.exec("ALTER TABLE orders DROP COLUMN allergies");
+    old.exec("ALTER TABLE order_lines DROP COLUMN allergy_hits");
+    old.exec("ALTER TABLE items DROP COLUMN may_contain");
     old.exec("UPDATE items SET price = 1500 WHERE id = 'p1'");
     old.exec(`UPDATE items SET tags = '["季節限定"]' WHERE id = 'd4'`);
     old.exec(`INSERT INTO orders (public_id, order_no, business_date, mode, table_no, payment, status, total, tax, created_at, updated_at)
@@ -387,7 +390,10 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM items WHERE seasons != '[]'").get().n, 23);
     assert.equal(db2.prepare("SELECT price FROM items WHERE id = 'p1'").get().price, 1500, "変更済みの価格は上書きしない");
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM orders").get().n, 1, "注文データは残る");
-    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 8);
+    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 9);
+    assert.equal(db2.prepare("SELECT allergies FROM orders").get().allergies, "[]", "v9: 既存の注文のアレルギーは空");
+    assert.ok(db2.prepare("PRAGMA table_info(order_lines)").all().some((c) => c.name === "allergy_hits"), "v9: 品目ごとの重なりの列");
+    assert.equal(db2.prepare("SELECT may_contain FROM items WHERE id = 'a5'").get().may_contain, null, "v9: 含む可能性は、未確認（NULL）のまま");
     assert.ok(db2.prepare("PRAGMA table_info(table_cart_lines)").all().some((c) => c.name === "qty"), "v8: テーブルのカート");
     assert.ok(db2.prepare("PRAGMA table_info(order_lines)").all().some((c) => c.name === "done_at"), "v6: 品目ごとのできあがりの列");
     assert.equal(db2.prepare("SELECT tags FROM items WHERE id = 'd4'").get().tags, "[]", "通年のカンノーロから「季節限定」の札を外す");
@@ -401,6 +407,54 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     db2.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------- アレルギーをキッチンに伝える（B-044） ----------------
+test("伝えたアレルギーが注文に付き、キッチンの品目に重なりが出る", async () => {
+  const lines = [
+    { itemId: "s1", qty: 1, options: { pastaSize: [0] } }, // 卵・乳・小麦
+    { itemId: "p5", qty: 1, options: { pizzaSize: [0], pizzaTopping: [3] } }, // 小麦＋半熟卵（オプション）
+    { itemId: "a5", qty: 1 }, // 卵・小麦・えび
+    { itemId: "m1", qty: 1, options: { doneness: [1] } },
+  ];
+  const itemRow = db.prepare("SELECT may_contain FROM items WHERE id = 'm1'").get();
+  db.prepare("UPDATE items SET may_contain = ? WHERE id = 'm1'").run('["乳","かに"]');
+  try {
+    const { status, body } = await req("/api/orders", { method: "POST", body: validOrder({ allergies: ["乳", "卵", "乳"], lines }) });
+    assert.equal(status, 201, JSON.stringify(body));
+    assert.deepEqual(body.allergies, ["卵", "乳"], "表示の順にそろえ、重複を除く");
+    const k = (await req("/api/kitchen/orders?scope=active", { key: KEY })).body.find((o) => o.publicId === body.publicId);
+    assert.deepEqual(k.allergies, ["卵", "乳"]);
+    assert.deepEqual(k.lines.map((l) => l.allergyHits), [
+      { contains: ["卵", "乳"], may: [], unknown: false }, // 伝えた食材をどれも使っている
+      { contains: ["卵"], may: [], unknown: true }, // 乳は使っていないが、含む可能性は未確認
+      { contains: ["卵"], may: [], unknown: true },
+      { contains: [], may: ["乳"], unknown: false }, // お店が確認済み
+    ]);
+    // 未確認（NULL）と、確認済みでなし（[]）を区別する
+    const steak = [{ itemId: "m1", qty: 1, options: { doneness: [1] } }];
+    const hit = async () => (await req("/api/orders", { method: "POST", body: validOrder({ allergies: ["卵"], lines: steak }) })).body.lines[0].allergyHits;
+    db.prepare("UPDATE items SET may_contain = NULL WHERE id = 'm1'").run();
+    assert.deepEqual(await hit(), { contains: [], may: [], unknown: true });
+    db.prepare("UPDATE items SET may_contain = '[]' WHERE id = 'm1'").run();
+    assert.equal(await hit(), null);
+  } finally {
+    db.prepare("UPDATE items SET may_contain = ? WHERE id = 'm1'").run(itemRow.may_contain);
+  }
+});
+
+test("アレルギーを付けない注文は空、テイクアウトでも伝えられ、知らない食材は断る", async () => {
+  const none = await req("/api/orders", { method: "POST", body: validOrder() });
+  assert.deepEqual(none.body.allergies, []);
+  assert.ok(none.body.lines.every((l) => l.allergyHits === null));
+  const take = await req("/api/orders", { method: "POST", body: validOrder({ mode: "takeout", tableNo: undefined, allergies: ["卵"] }) });
+  assert.equal(take.status, 201);
+  assert.deepEqual(take.body.allergies, ["卵"]);
+  for (const allergies of ["卵", ["<b>"], [1], { 0: "卵" }, Array(9).fill("卵")]) {
+    const r = await req("/api/orders", { method: "POST", body: validOrder({ allergies }) });
+    assert.equal(r.status, 400, JSON.stringify(allergies));
+    assert.equal(r.body.code, "allergies_invalid");
   }
 });
 
@@ -612,6 +666,14 @@ test("テーブルのカート：同じテーブルでメニューを開いて�
   assert.deepEqual(t5.got, []);
   assert.deepEqual(none.got, []);
   assert.deepEqual((await req("/api/tables/4/cart")).body.lines, []);
+});
+
+test("テーブルのカート：アレルギーは送ったスマホの分だけが注文に付く（選んだスマホには別に知らせる。B-044）", async () => {
+  const pasta = { itemId: "s1", options: { pastaSize: [0] } };
+  await req("/api/tables/11/cart", { method: "POST", body: { changes: [{ ...pasta, delta: 2 }], device: "phoneaaa" } });
+  const send = (over) => req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 11, sharedCart: true, lines: [{ ...pasta, qty: 1 }], ...over } });
+  assert.deepEqual((await send({ device: "phonebbb" })).body.allergies, [], "除外のないスマホから送ると付かない");
+  assert.deepEqual((await send({ device: "phoneaaa", allergies: ["卵"] })).body.allergies, ["卵"]);
 });
 
 test("テーブルのカート：2台が同じカートを注文しても、2回目は cart_changed で断り二重に注文しない", async () => {

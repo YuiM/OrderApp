@@ -93,7 +93,7 @@
       setTimeout(() => { state.fresh.delete(o.id); }, 4000);
       renderBoard();
       chime();
-      toast(`🆕 新規注文 No.${pad(o.orderNo)}（${o.mode === "eatin" ? `${o.tableNo}番テーブル` : "テイクアウト"}）`);
+      toast(`🆕 新規注文 No.${pad(o.orderNo)}（${o.mode === "eatin" ? `${o.tableNo}番テーブル` : "テイクアウト"}）${o.allergies?.length ? `⚠️ アレルギー：${o.allergies.join("・")}` : ""}`);
       loadBills();
       if (state.tab === "history") loadHistory();
     });
@@ -227,13 +227,29 @@
   };
   const BACK = { cooking: "received", ready: "cooking" };
 
+  // お客様が伝えたアレルギー（B-044）と、その料理との重なり
+  const alJoin = (as) => (as || []).map(esc).join("・");
+  function hitText(l) {
+    const h = l.allergyHits;
+    return [h?.contains?.length ? `${alJoin(h.contains)}を使う料理` : "", h?.may?.length ? `${alJoin(h.may)}を含む可能性` : ""].filter(Boolean).join("／");
+  }
+
+  // 「含む可能性」をお店が確認していない料理。問題なしと見せないよう、カードに1回まとめて出す
+  function unknownText(o) {
+    const un = o.lines.filter((l) => l.allergyHits?.unknown);
+    if (!un.length) return "";
+    const which = un.length === o.lines.length ? "全品" : [...new Set(un.map((l) => esc(l.name)))].join("、");
+    return `<small>含む可能性（同じ油・器具）は未確認：${which}</small>`;
+  }
+
   // 品目の1行。新規受付・調理中のあいだは、押すとその品目だけ「できた」になる（B-009 段階2）
   function lineRow(o, l) {
     const hit = state.focus != null && (l.itemId || l.name) === state.focus ? "hit" : "";
-    const body = `<span class="q">×${l.qty}</span><span class="l-name">${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}</span>`;
+    const hitNote = hitText(l); // 中の文字は esc() 済み
+    const body = `<span class="q">×${l.qty}</span><span class="l-name">${esc(l.name)}${l.optionLabel ? `<span class="o">${esc(l.optionLabel)}</span>` : ""}${hitNote ? `<span class="l-allergy">⚠️ ${hitNote}</span>` : ""}</span>`;
     const done = !!l.doneAt;
     if (o.status === "ready" || l.id == null) return `<li class="${hit} ${done ? "done" : ""}">${body}</li>`;
-    const label = esc(l.name) + (l.optionLabel ? `（${esc(l.optionLabel)}）` : "") + ` ×${Number(l.qty)}`;
+    const label = esc(l.name) + (l.optionLabel ? `（${esc(l.optionLabel)}）` : "") + ` ×${Number(l.qty)}` + (hitNote ? `、注意：${hitNote}` : "");
     return `<li class="${hit} ${done ? "done" : ""}"><button type="button" class="line-btn" data-line="${Number(l.id)}" data-order="${Number(o.id)}"
       aria-pressed="${done}" aria-label="${label}：${done ? "できた（押すと戻す）" : "押すとできた"}">
       <span class="check" aria-hidden="true">${done ? "✓" : ""}</span>${body}</button></li>`;
@@ -286,6 +302,7 @@
     return `<article class="ticket ${o.status} ${state.fresh.has(o.id) ? "new" : ""} ${late ? "late" : ""} ${focusCls}" aria-label="注文 ${pad(o.orderNo)}">
       <div class="t-head"><span class="t-no">${pad(o.orderNo)}</span>${where}${progress(o)}<span class="elapsed">${hm(o.createdAt)}・${mins}分経過<small>（目安${target}分）</small></span></div>
       ${o.customerName || o.party ? `<div class="t-meta">${o.customerName ? `${esc(o.customerName)} 様` : ""}${partyLabel(o.party)}</div>` : ""}
+      ${o.allergies?.length ? `<div class="t-allergy" role="note">⚠️ アレルギー：<b>${alJoin(o.allergies)}</b>${unknownText(o)}</div>` : ""}
       <ul class="t-lines">${o.lines.map((l) => lineRow(o, l)).join("")}</ul>
       ${o.note ? `<div class="t-note">📝 ${esc(o.note)}</div>` : ""}
       <div class="t-actions">
@@ -307,7 +324,7 @@
       const opts = t.options.length ? `<span class="tally-opt">${t.options.map((x) => `${esc(x.label)} ×${x.qty}`).join("／")}</span>` : "";
       return `<button type="button" class="tally-chip ${on ? "on" : ""}" data-tally="${esc(t.itemId)}" aria-pressed="${on}">
         <span class="tally-name">${esc(t.emoji)} ${esc(t.name)}</span><b class="tally-qty">×${t.total}</b>
-        <span class="tally-split">${split}</span>${opts}</button>`;
+        <span class="tally-split">${split}</span>${opts}${t.allergyNos.length ? `<span class="tally-allergy">⚠️ アレルギー No.${t.allergyNos.map((n) => esc(pad(n))).join("・")}</span>` : ""}</button>`;
     }).join("");
   }
 

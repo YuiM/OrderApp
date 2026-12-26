@@ -166,7 +166,7 @@ const PERSONAS = {
   P1: { name: "P1 さくら", table: 3, plan: (k, m) => ({ lines: [line(pick(m.drinks)), ...(k % 3 ? [line(pick(m.food))] : [])] }) },
   P2: { name: "P2 Daniel", table: 8, plan: (k, m) => ({ lines: [line(pick(m.food)), line(pick(m.drinks))], retry: k % 4 === 1 }) },
   P3: { name: "P3 美穂", table: 5,
-    plan: (k, m) => ({ lines: [line(pick(m.safe)), line(pick(m.safe))], takeout: k >= ORDERS - 2, pickupLater: k === ORDERS - 1, note: "アレルギー：卵・乳" }) },
+    plan: (k, m) => ({ lines: [line(pick(m.safe)), line(pick(m.safe))], takeout: k >= ORDERS - 2, pickupLater: k === ORDERS - 1, allergies: ALLERGY }) },
   P4: { name: "P4 健一", table: 12,
     plan: (k, m) => ({ lines: k % 3 === 0
       ? Array.from({ length: int(10, 13) }, () => line(pick(m.food), int(1, 6), true))
@@ -199,7 +199,7 @@ async function runPersona(key) {
       mode: plan.takeout ? "takeout" : "eatin",
       tableNo: plan.takeout ? undefined : p.table,
       pickupTime: plan.takeout ? (plan.pickupLater ? hhmmLater(40) : "できあがり次第") : undefined,
-      customerName: plan.takeout ? "ミホ" : "", note: plan.note || "", lines,
+      customerName: plan.takeout ? "ミホ" : "", note: plan.note || "", allergies: plan.allergies, lines,
     });
     const rec = { who: p.name, k: k + 1, events: [] };
 
@@ -238,6 +238,12 @@ async function runPersona(key) {
     if (order.total !== exp) problem(p.name, `No.${order.orderNo} の合計が想定と違う：¥${order.total}（想定 ¥${exp}）`);
     if (!Number.isInteger(order.tax) || order.tax <= 0 || order.tax >= order.total) problem(p.name, `No.${order.orderNo} の税額がおかしい（${order.tax}）`);
     if (!(order.estimatedMinutes > 0)) notice(p.name, "できあがり目安の分数が出ない");
+    if (plan.allergies) {
+      // 伝えたアレルギーがキッチンに届き、除外して選んだ料理には重なりの注意が付かないこと（B-044）
+      const k = (await call("GET", "/api/kitchen/orders?scope=active", undefined, KITCHEN)).data?.find((o) => o.orderNo === order.orderNo);
+      if (JSON.stringify(k?.allergies) !== JSON.stringify(plan.allergies)) problem(p.name, `No.${order.orderNo} のアレルギーがキッチンに届かない`);
+      if (k?.lines.some((l) => l.allergyHits?.contains.length)) problem(p.name, `No.${order.orderNo} に、除外した食材を使う料理が入っている`);
+    }
     if (plan.retry) {
       const again = await call("POST", "/api/orders", { ...body(), requestId });
       if (again.data?.publicId !== order.publicId) problem(p.name, `電波が悪く再送したら別の注文ができた（No.${again.data?.orderNo}）`);

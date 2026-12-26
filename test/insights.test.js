@@ -786,3 +786,83 @@ test("重ねて開く画面はすべて「戻る」に入り、履歴を直接�
   assert.match(js, /addEventListener\("popstate", \(e\) => \{\s*trail\.pop\(e\.state, \{/);
   assert.match(js, /closeSheet\(\);[^\n]*\n\s*openOrder\(order\);/, "送信中に開いた画面は、注文状況へ移る前に閉じる");
 });
+
+// ---------------- アレルギーの「含む可能性」とキッチンへの伝達（B-044） ----------------
+test("含む可能性：お店が未確認の料理を「なし」と見せず、使っている食材と分けて出す", async () => {
+  const vm = await import("node:vm");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/allergy-note.js", import.meta.url), "utf8"), ctx);
+  const plain = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+  const { mayState, hits, offKey, tells, forOrder, sortReasons } = ctx.allergyNote;
+  assert.equal(mayState({ mayContain: null }), "unknown");
+  assert.equal(mayState({}), "unknown");
+  assert.equal(mayState({ mayContain: [] }), "none");
+  assert.equal(mayState({ mayContain: ["卵"] }), "listed");
+
+  const groups = { top: { choices: [{ name: "a" }, { name: "半熟卵", allergens: ["卵"] }] } };
+  const dish = { allergens: ["乳"], mayContain: ["卵", "えび"], options: ["top"] };
+  assert.deepEqual(plain(hits(dish, {}, groups, ["卵", "乳"])), { contains: ["乳"], may: ["卵"], unknown: false });
+  assert.deepEqual(plain(hits(dish, { top: [1] }, groups, ["卵", "乳"])), { contains: ["卵", "乳"], may: [], unknown: false }, "オプションで使うなら「使っている」");
+  assert.deepEqual(plain(hits(dish, {}, groups, [])), { contains: [], may: [], unknown: false });
+  // お店が未確認（null）と、確認済みでなし（[]）を区別する。使っている食材だけなら未確認とは言わない
+  const with_ = (mayContain) => ({ ...dish, mayContain });
+  assert.equal(hits(with_(null), {}, groups, ["卵"]).unknown, true);
+  assert.equal(hits(with_([]), {}, groups, ["卵"]).unknown, false);
+  assert.equal(hits(with_(null), {}, groups, ["乳"]).unknown, false);
+  assert.equal(hits(with_(null), {}, groups, []).unknown, false);
+
+  // 知らないうちにテーブルのカートが減った（ほかのスマホが注文したかもしれない）
+  const { decreased } = ctx.allergyNote;
+  const a = { key: "a", qty: 2 };
+  assert.equal(decreased([a], []), true);
+  assert.equal(decreased([a], [{ key: "a", qty: 1 }]), true);
+  assert.equal(decreased([a], [{ key: "a", qty: 3 }, { key: "b", qty: 1 }]), false);
+  assert.equal(decreased([], [a]), false);
+
+  const known = ["卵", "乳", "小麦"];
+  assert.deepEqual(plain(forOrder(["乳", "卵"], "", known)), ["卵", "乳"]);
+  assert.equal(forOrder([], "", known), undefined);
+  const off = offKey(["乳", "卵"]);
+  assert.equal(forOrder(["卵", "乳"], off, known), undefined, "「伝えない」は並び順によらない");
+  assert.equal(tells(["卵", "乳", "小麦"], off), true, "食材を変えたら、もう一度「伝える」に戻る");
+  // 食材を足して戻しても・注文を送ったあとも「伝えない」が復活しないよう、画面側が印を消す
+  const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  for (const fn of ["function toggleAllergen(", "function excludeAllergens(", "async function placeOrder("]) {
+    const from = app.indexOf(fn);
+    assert.ok(from > 0 && app.slice(from, app.indexOf("\n  }\n", from)).includes('store.set("ts_allergy_off", "")'), fn);
+  }
+  assert.equal(forOrder(["卵", "昔の食材"], "", known).length, 1, "店の一覧にない食材は送らない");
+
+  const rs = [{ id: "water" }, { id: "allergy" }, { id: "bill" }];
+  assert.deepEqual(plain(sortReasons(rs, ["卵"])).map((r) => r.id), ["allergy", "water", "bill"]);
+  assert.deepEqual(plain(sortReasons(rs, [])).map((r) => r.id), ["water", "allergy", "bill"]);
+});
+
+test("アレルギーの伝達：部品の読み込み・文言・「含む可能性」は推測で埋めない", async (t) => {
+  const s = await start(); t.after(s.close);
+  const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.ok(html.indexOf("allergy-note.js") > 0 && html.indexOf("allergy-note.js") < html.indexOf("\"app.js\""));
+  assert.equal((await fetch(s.base + "/allergy-note.js")).status, 200);
+  const i18n = {}; (await import("node:vm")).runInNewContext(fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8"), { window: i18n });
+  for (const k of ["may.label", "may.unknown", "may.none", "may.warn", "tell.title", "tell.text", "tell.note", "tell.ask", "tell.open", "tell.label",
+    "tell.on", "tell.off", "tell.shared", "may.unknownIn", "may.allItems", "may.warnSearch", "may.unknownSearch", "missed.ordered", "missed.maybe", "missed.ok", "tell.done", "err.allergies_invalid"]) {
+    assert.ok(i18n.I18N.ja[k] && i18n.I18N.en[k], k);
+  }
+  const menu = await (await fetch(s.base + "/api/menu")).json();
+  assert.ok(menu.callReasons.some((r) => r.id === "allergy" && r.en));
+  assert.ok(menu.items.every((i) => i.mayContain === null || i.mayContain.every((a) => menu.allergens.includes(a))));
+  const js = fs.readFileSync(new URL("../public/kitchen.js", import.meta.url), "utf8");
+  assert.match(js, /const alJoin = \(as\) => \(as \|\| \[\]\)\.map\(esc\)/);
+});
+
+test("「いま作るもの」は、アレルギーを伝えた注文の番号を料理ごとに出す", async () => {
+  const ctx = {};
+  (await import("node:vm")).runInNewContext(fs.readFileSync(new URL("../public/kitchen-tally.js", import.meta.url), "utf8"), ctx);
+  const line = (itemId, extra = {}) => ({ itemId, name: itemId, qty: 1, ...extra });
+  const list = ctx.kitchenTally([
+    { id: 1, orderNo: 11, status: "received", allergies: ["卵"], lines: [line("s1"), line("s1"), line("p1", { doneAt: "x" })] },
+    { id: 2, orderNo: 12, status: "cooking", allergies: [], lines: [line("s1"), line("p1")] },
+  ]);
+  const nos = Object.fromEntries(list.map((x) => [x.itemId, [...x.allergyNos]]));
+  assert.deepEqual(nos, { s1: [11], p1: [] }, "できた品目・アレルギーのない注文は出さない");
+});
