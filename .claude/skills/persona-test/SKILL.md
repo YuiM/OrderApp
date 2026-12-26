@@ -35,6 +35,12 @@ description: OrderApp をお客様ペルソナ（docs/personas.md）になりき
 - 手で触る件でも、各ペルソナで少なくとも1回、キッチン側の出来事を起こす（台本でも起きるが、画面の案内は手で見る）：注文中の売り切れ（`PATCH /api/kitchen/items/:id`）、受付の一時停止と再開（`PATCH /api/kitchen/ordering`）。キッチンの API は `X-Kitchen-Key` か `/api/kitchen/login` の Cookie で呼ぶ
 - 手で触った件は記録する：ペルソナ、注文内容、タップ数、成功／失敗、表示されたメッセージ、迷った・困った点。台本の件は、台本の表をそのまま使う
 
+- **タップ数は、押した回数を数える関数で測る**（2026-12-26：目で数えるより確実で、同じ通しをやり直せる）。`javascript_tool` で、見えていて押せる部品だけを押して数を足す関数を作り、1人分をまとめて流す（ページを開き直すたびに作り直す）。カートを見る・確認するは `.cart-bar`、送信は `#confirmSend` を指定する（`.bottom-bar button` だと、先に「注文状況の帯」を押してしまう）。押せない・見えない部品なら止まるので、そこが困りごとの候補。大人数の注文は毎週同じ組（ビール6・生ハム2・マルゲリータ ラージ2・カルボナーラ大盛り3・ボロネーゼ3、人数選びは別に数える）で測る
+  ```js
+  window.taps=0; window.tap=async(sel,txt)=>{const e=[...document.querySelectorAll(sel)].find(x=>x.offsetParent&&!x.disabled&&(!txt||(x.textContent+(x.ariaLabel||"")).includes(txt)));if(!e)throw new Error("押せない："+sel);e.click();taps++;await new Promise(r=>setTimeout(r,350))};
+  ```
+- 確認の画面・カート・料理の画面を**開いたまま**キッチンの出来事を起こす（2026-12-26：確認の画面の間に受付を止めたときだけ、知らせが出なかった。B-073）
+
 ### 画面の見方（トークンを抑える）
 
 - **文字で分かることは `read_page`（`filter: "interactive"`）・`find`・`get_page_text` で見る**。文言・ボタンの有無・件数・エラー文はスクリーンショットにしない
@@ -47,6 +53,8 @@ description: OrderApp をお客様ペルソナ（docs/personas.md）になりき
 ## 3. キッチン画面
 
 タブレット幅（tablet プリセット、横と縦）でキッチン画面を開き、台本の注文が入った状態で、見やすさ・お会計・呼び出しの表示を確かめる。スクリーンショットは横と縦で1枚ずつ（`scale: 0.5`）にする。
+
+週1の回では、見やすさを数で測る（B-047 が台本になるまで）。新しい一時 DB で、サーバーを `TRUST_PROXY=true` で起動し、注文を50件入れる（1件ごとに別の `X-Forwarded-For`、1件1〜4品、必須の選択は既定。k 件目の j 品目はメニューの `(k*7+j*5) % 品数` 番目を `1+(k+j)%3` 個、同じ料理は飛ばす）。古い25件を調理中にして、1024×768 と 768×1024 で、「いま作るもの」（`.tally-chip`）の全品数と全体が見えている数、各列（`#col-received` など）で全体が見えている `.ticket` の数、列のスクロール量を読む。先週の数字は `docs/roadmap.md` の「今の状態」
 
 ## 4. 確認と後片付け
 
@@ -65,7 +73,7 @@ description: OrderApp をお客様ペルソナ（docs/personas.md）になりき
 
 ## 6. レポート
 
-`~/.cache/order-app-weekly/YYYY-MM-DD.md`（リポジトリの外。フォルダが無ければ作る。同じ日に2回目なら `YYYY-MM-DD-2.md`）に保存する。同じペルソナを試した前回のレポートがあれば比べる。
+共通スキル `daily-improve` の回では、`/Users/yuichiromori/GitApp/daily-reports/YYYY-MM-DD.md` の節（10行以内）と PR の本文に書き、別のファイルは作らない（`~/.cache/order-app-weekly/` は 2026-12-07 で止まっている）。書く内容は次のとおり。同じペルソナを試した前回のレポートがあれば比べる。
 
 - 注文件数（ペルソナ別）・成功／失敗・サーバーエラー件数（台本の表を貼る）、手で触った件の最短／平均タップ数
 - ペルソナごとに「いちばん困ったこと」を1〜2行

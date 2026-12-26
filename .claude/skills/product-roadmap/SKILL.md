@@ -13,6 +13,13 @@ description: OrderApp の週1回のロードマップ作り。5人全員でペ�
 
 [daily-improvement](../daily-improvement/SKILL.md) の「1. 始める前に」と同じ（未コミットの変更の確認、`main` の更新、開いている自動作業の PR の確認）。土曜の週の振り返りでは、共通スキルの決まりで `main` から `weekly/YYYYMMDD` のブランチを作る（単独で頼まれたときは `roadmap/YYYY-MM-DD`）。
 
+**前の `daily/` の PR が開いたままのとき**（2026-12-26：#52 がマージ待ちのまま週の振り返りになった）：文書とスキルだけの PR にし、見つけたバグはバックログに書く。前の PR も `docs/backlog.md` を変えているので、次のようにする。
+
+- 新しい ID は、`git diff origin/main...origin/<前の PR のブランチ> -- docs` で使われている番号の次から付ける
+- 前の PR が変えた行と、その隣の行は触らない（隣り合う変更も競合になる）。移せなかった項目は、前の PR のマージ後に移すと書いておく
+- コミットしたら `git merge-tree --write-tree HEAD origin/<前の PR のブランチ>` で、競合しないことを確かめる（`CONFLICT` が出なければよい）
+- 前の PR に入った変更は `main` で動かないので、テストの結果に「#N で対応待ち」と書く
+
 **`docs/roadmap.md` の「最終更新」が7日より古ければ、必ずこの回で書き直す**（2026-12-12：曜日の変更で月曜の回がなくなり、12-05 の初版のまま1週間たっていた）。
 
 ## 2. 5人全員でペルソナ別テスト
@@ -63,5 +70,5 @@ description: OrderApp の週1回のロードマップ作り。5人全員でペ�
 1. コミット・プッシュし、`main` 向けの PR を作る。週の振り返りでは、タイトル・本文・コミットは共通スキルの決まり（日本語、`週の振り返り YYYY-MM-DD：<要約>`）に従う
 2. 本文：**Persona test**（50件の結果）、**What changed**（テーマ・Now・Next の変更点）、**Decisions for the user**（決めてほしいこと）、**Backlog**（並べ替え・追加）、最後に `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
 3. CI を確かめる（`gh pr checks <番号> --watch` を時間を区切って1回）
-4. 週の振り返りでは、CI がすべて合格したら `gh pr merge <番号> --merge --delete-branch --match-head-commit <完全なSHA>` でマージし、手元の `main` を更新する。単独で頼まれたときは、日本語で短く報告し（今週の3つの要点、今週（Now）の上位、決めてほしいこと）、マージするか聞く
+4. 週の振り返りでは、CI がすべて合格したら `gh pr merge <番号> --merge --delete-branch --match-head-commit <完全なSHA>` でマージし、手元の `main` を更新する（断られたら、別のやり方では試さず、PR を開いたまま「マージ待ち」と報告する）。単独で頼まれたときは、日本語で短く報告し（今週の3つの要点、今週（Now）の上位、決めてほしいこと）、マージするか聞く
 5. テスト用サーバー、一時フォルダ、ブラウザのタブが残っていないことを確かめる
