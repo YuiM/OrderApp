@@ -677,12 +677,15 @@ test("テーブルのカート：同じテーブルでメニューを開いて�
   const t5 = await open("?table=5");
   const none = await open("");
   await new Promise((r) => setTimeout(r, 50));
-  await req("/api/tables/4/cart", { method: "POST", body: { changes: [{ itemId: "a2", options: {}, delta: 1 }], device: "abcdef12" } });
-  await req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 4, sharedCart: true, device: "abcdef12", lines: [{ itemId: "a2", qty: 1, options: {} }] } });
+  await req("/api/tables/4/cart", { method: "POST", body: { changes: [{ itemId: "a2", options: {}, delta: 1 }], device: "abcdef12", tag: "11111111" } });
+  await req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 4, sharedCart: true, device: "abcdef12", tag: "22222222", requestId: "sse-order-0001", lines: [{ itemId: "a2", qty: 1, options: {} }] } });
   await new Promise((r) => setTimeout(r, 150));
   for (const s of [t4, t5, none]) s.close();
   assert.equal(t4.got.length, 2);
-  assert.deepEqual(t4.got[0], { tableNo: 4, type: "changed", device: "abcdef12" });
+  assert.deepEqual(t4.got[0], { tableNo: 4, type: "changed", tag: "11111111" });
+  assert.equal(t4.got[1].tag, "22222222");
+  // 端末IDは「だれが入れたか」の身元、注文の requestId は送り直すと注文の内容が返る値なので、ほかのスマホに流さない（B-072）
+  assert.ok(!/abcdef12|sse-order-0001/.test(JSON.stringify(t4.got)));
   assert.equal(t4.got[1].type, "ordered");
   assert.equal(typeof t4.got[1].orderNo, "number");
   assert.equal(t4.got[1].publicId, undefined, "注文の公開IDは同じテーブルのほかのスマホにも送らない");

@@ -996,6 +996,7 @@
       if (seq !== orderingCheck || !state.confirmOpen) return; // 閉じたあとは refreshMenu が読み直す
       const was = D.shop.ordering.open;
       D.shop.ordering = shop.ordering;
+      lastMenuJson = ""; // D の一部だけ変えたので、閉じたあとの読み直しを「変化なし」で飛ばさない
       renderConfirmClosed();
       if (was !== shop.ordering.open) {
         renderOrdering();
@@ -1031,7 +1032,7 @@
     const sig = JSON.stringify(payload);
     if (state.pending?.sig !== sig) state.pending = { sig, requestId: randomId() };
     try {
-      const order = await apiWithRetry("/api/orders", { method: "POST", body: JSON.stringify({ ...payload, requestId: state.pending.requestId }) });
+      const order = await apiWithRetry("/api/orders", { method: "POST", body: JSON.stringify({ ...payload, tag: shared.table ? newTag() : undefined, requestId: state.pending.requestId }) });
       state.pending = null;
       state.history = [order, ...state.history.filter((o) => o.publicId !== order.publicId)];
       state.cart = [];
@@ -1073,6 +1074,10 @@
   // 確認の画面を開いている間・送っている間は、ほかのスマホの変更を手元に入れない（見た内容と違うものを送らないため）
   const TC = window.tableCart;
   const DEVICE = store.get("ts_device", null) || (() => { const id = randomId(); store.set("ts_device", id); return id; })();
+  // 知らせ（SSE）が自分の変更かどうかは、送るたびに変える使い捨ての値で見分ける。端末IDは「だれが入れたか」の
+  // 身元なので、ほかのスマホに流さない（B-072）
+  const sentTags = [];
+  const newTag = () => { const tag = randomId(); sentTags.push(tag); if (sentTags.length > 50) sentTags.shift(); return tag; };
   const shared = { table: "", base: [], seen: new Map(), timer: 0, inflight: null, pendingRemote: false, req: null, at: 0 };
   const saveBase = () => { shared.at = Date.now(); store.set("ts_cart_base", { table: shared.table, lines: shared.base, at: shared.at }); };
   const CART_KEEP_MS = 90 * 60_000; // サーバーがテーブルのカートを残す時間（service.js の TABLE_CART_IDLE_MS）と同じ
@@ -1096,7 +1101,7 @@
     let later = 0;
     shared.inflight = (async () => {
       try {
-        const res = await api(`/api/tables/${shared.table}/cart`, { method: "POST", body: JSON.stringify({ changes, device: DEVICE, requestId: shared.req.id }) });
+        const res = await api(`/api/tables/${shared.table}/cart`, { method: "POST", body: JSON.stringify({ changes, device: DEVICE, tag: newTag(), requestId: shared.req.id }) });
         shared.req = null;
         if (holdRemote()) { shared.base = sent; shared.pendingRemote = true; } // 送った分は届いた。ほかのスマホの分はあとで
         else {
@@ -1181,7 +1186,7 @@
     fetchSharedCart();
   }
   function onRemoteCart(data) {
-    if (!shared.table || String(data.tableNo) !== shared.table || data.device === DEVICE) return;
+    if (!shared.table || String(data.tableNo) !== shared.table || sentTags.includes(data.tag)) return;
     if (data.type === "ordered" && Number.isInteger(data.orderNo)) {
       const msg = t("share.ordered", { no: pad(data.orderNo) });
       // 確認の画面を開いていたら閉じる（同じ料理を二重に送らないように。送ってもサーバーが cart_changed で断る）

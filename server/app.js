@@ -106,11 +106,13 @@ export function createApp({
     for (const c of clients) if (c.kind === "menu") send(c, "menu", data);
   }
   /** テーブルのカートが変わったことを、同じテーブルでメニューを開いているスマホに知らせる（B-043）。
-   *  中身は送らない（受け取ったスマホが /api/tables/{n}/cart を読み直す）。device は変えたスマホの端末ID（自分の変更を読み直さないため） */
+   *  中身は送らない（受け取ったスマホが /api/tables/{n}/cart を読み直す）。tag は変更ごとの使い捨ての値（送ったスマホが、自分の変更を
+   *  読み直さないため）。端末IDは「だれが入れたか」の身元なので、ほかのスマホに送らない（B-072） */
   function publishTableCart(tableNo, data) {
     for (const c of clients) if (c.kind === "menu" && c.tableNo === tableNo) send(c, "cart", { tableNo, ...data });
   }
   const deviceOf = (body) => deviceId(body?.device);
+  const tagOf = (body) => deviceId(body?.tag); // 形は端末IDと同じ（16進数8〜64文字）
   function publishOrder(order, event) {
     for (const c of clients) {
       if (c.kind === "kitchen") send(c, event, order);
@@ -283,7 +285,7 @@ export function createApp({
         limited(cartTableLimiter.take(`t${n}`), "このテーブルのカートの操作が短時間に多すぎます。スタッフにお声がけください");
         const cart = changeTableCart(db, n, body.changes, now, deviceOf(body));
         if (rid) rememberCartRequest(rid);
-        publishTableCart(cart.tableNo, { type: "changed", device: deviceOf(body) });
+        publishTableCart(cart.tableNo, { type: "changed", tag: tagOf(body) });
         return json(req, res, 200, cart);
       }
     }
@@ -300,7 +302,7 @@ export function createApp({
       publishOrder(order, "created");
       // テーブルのカートから注文した分は createOrder が差し引き済み（足りなければ 409 cart_changed で注文しない）。
       // 同じテーブルのほかのスマホに知らせる（B-043）
-      if (sharedCart) publishTableCart(order.tableNo, { type: "ordered", orderNo: order.orderNo, device: deviceOf(body) });
+      if (sharedCart) publishTableCart(order.tableNo, { type: "ordered", orderNo: order.orderNo, tag: tagOf(body) });
       return json(req, res, 201, toCustomerView(order));
     }
 
