@@ -107,12 +107,13 @@ CREATE TABLE IF NOT EXISTS table_cart_lines (
   qty        INTEGER NOT NULL CHECK (qty > 0),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  owners     TEXT NOT NULL DEFAULT '{}',         -- JSON: {端末ID: 入れた数}。合計が qty より少ない分は、入れた端末が分からない（B-072、v10）
   UNIQUE (table_no, item_id, options)
 );
 `;
 
 // DBの版。メニューや列を追加したら上げると、既存DBにも起動時に反映されます
-const DB_VERSION = 9; // v9: アレルギーの「含む可能性」と、キッチンに伝えたアレルギー（列の追加だけ）
+const DB_VERSION = 10; // v10: テーブルのカートに、どのスマホが入れたか（列の追加だけ）
 
 export function openDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -146,6 +147,7 @@ function migrate(db) {
       const upd = db.prepare("UPDATE items SET may_contain = ? WHERE id = ?");
       for (const it of ITEMS) if (it.mayContain) upd.run(JSON.stringify(it.mayContain), it.id);
     }
+    if (!cols("table_cart_lines").includes("owners")) db.exec("ALTER TABLE table_cart_lines ADD COLUMN owners TEXT NOT NULL DEFAULT '{}'"); // v10: 入れた端末
     const addAllergens = !cols("items").includes("allergens");
     if (addAllergens) db.exec("ALTER TABLE items ADD COLUMN allergens TEXT NOT NULL DEFAULT '[]'");                        // v3: アレルギー表示
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_request ON orders (request_id)");

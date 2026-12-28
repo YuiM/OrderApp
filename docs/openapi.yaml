@@ -138,8 +138,10 @@ paths:
       - { name: tableNo, in: path, required: true, schema: { type: integer, minimum: 1 } }
     get:
       summary: テーブルのカート（同じテーブルのスマホ数台で共有。B-043）。最後の変更から90分たつと空になる
+      parameters:
+        - { name: X-Device-Id, in: header, required: false, schema: { type: string, pattern: "^[0-9a-f]{8,64}$" }, description: "読んだ端末のID。付けると各行に mine・others が入る（B-072）" }
       responses:
-        "200": { description: "{ tableNo, lines: [{ itemId, options, qty }] }" }
+        "200": { description: "{ tableNo, lines: [{ itemId, options, qty, mine?, others? }] }。mine はこの端末、others はほかの端末が入れた数。足して qty より少なければ、残りは入れた端末が分からない分" }
         "400": { $ref: "#/components/responses/Error" }
     post:
       summary: テーブルのカートの数を増やす・減らす（delta）。0 以下の行は消える。金額は注文のときにサーバーが決める
@@ -151,7 +153,7 @@ paths:
               type: object
               required: [changes]
               properties:
-                device: { type: string, description: "変えた端末のID（16進数8〜64文字）。知らせで自分の変更を見分ける" }
+                device: { type: string, description: "変えた端末のID（16進数8〜64文字）。知らせで自分の変更を見分け、だれが入れたかを覚える" }
                 requestId: { type: string, description: "16進数8〜64文字。同じ ID の送り直し（10分以内）は足さずに今のカートを返す" }
                 changes:
                   type: array
@@ -165,7 +167,7 @@ paths:
                       options: { type: object, additionalProperties: { type: array, items: { type: integer } }, example: { pastaSize: [0] } }
                       delta: { type: integer, minimum: -99, maximum: 99, example: 1 }
       responses:
-        "200": { description: "変えたあとのカート" }
+        "200": { description: "変えたあとのカート（device を付けたときは mine・others も）" }
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }

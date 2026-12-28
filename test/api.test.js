@@ -390,7 +390,7 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM items WHERE seasons != '[]'").get().n, 23);
     assert.equal(db2.prepare("SELECT price FROM items WHERE id = 'p1'").get().price, 1500, "変更済みの価格は上書きしない");
     assert.equal(db2.prepare("SELECT COUNT(*) n FROM orders").get().n, 1, "注文データは残る");
-    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 9);
+    assert.equal(db2.prepare("PRAGMA user_version").get().user_version, 10);
     assert.equal(db2.prepare("SELECT allergies FROM orders").get().allergies, "[]", "v9: 既存の注文のアレルギーは空");
     assert.ok(db2.prepare("PRAGMA table_info(order_lines)").all().some((c) => c.name === "allergy_hits"), "v9: 品目ごとの重なりの列");
     assert.equal(db2.prepare("SELECT may_contain FROM items WHERE id = 'a5'").get().may_contain, null, "v9: 含む可能性は、未確認（NULL）のまま");
@@ -404,6 +404,7 @@ test("旧バージョンのDBは、注文データを残したまま季節メニ
     assert.equal(db2.prepare("SELECT allergens FROM items WHERE id = 's1'").get().allergens, '["卵","乳","小麦"]', "既存商品にもアレルギー情報が入る");
     const topping = JSON.parse(db2.prepare("SELECT choices FROM option_groups WHERE key = 'pizzaTopping'").get().choices);
     assert.deepEqual(topping.find((c) => c.name === "半熟卵").allergens, ["卵"]);
+    assert.ok(db2.prepare("PRAGMA table_info(table_cart_lines)").all().some((c) => c.name === "owners"), "v10: 入れたスマホの列");
     db2.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -563,6 +564,28 @@ test("売り切れ・受付停止をメニューを開いているお客様に�
 });
 
 // ---------- テーブルのカート（B-043） ----------
+test("v9 の DB：途中のカートは残り、入れたスマホは分からない扱いになる（B-072）", async () => {
+  const { getTableCart, changeTableCart } = await import("../server/service.js");
+  const [fs, os, path] = (await Promise.all(["node:fs", "node:os", "node:path"].map((m) => import(m)))).map((m) => m.default);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "order-app-v9-"));
+  try {
+    const file = path.join(dir, "orders.db");
+    const old = openDb(file);
+    old.exec("ALTER TABLE table_cart_lines DROP COLUMN owners");
+    old.prepare("INSERT INTO table_cart_lines (table_no, item_id, options, qty, created_at, updated_at) VALUES (5, 'a2', '{}', 2, ?, ?)").run(NOON.toISOString(), NOON.toISOString());
+    old.exec("PRAGMA user_version = 9");
+    old.close();
+    const db2 = openDb(file);
+    const A = "aaaaaaaaaaaaaaaa";
+    assert.deepEqual(getTableCart(db2, 5, NOON, A).lines, [{ itemId: "a2", options: {}, qty: 2, mine: 0, others: 0 }]);
+    changeTableCart(db2, 5, [{ itemId: "a2", options: {}, delta: 1 }], NOON, A);
+    assert.deepEqual(getTableCart(db2, 5, NOON, A).lines, [{ itemId: "a2", options: {}, qty: 3, mine: 1, others: 0 }]);
+    db2.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("テーブルのカート：2台が同時に足しても両方残り、注文した分だけ差し引かれる", async () => {
   const cart = (n) => req(`/api/tables/${n}/cart`);
   const change = (n, changes, device = "aaaaaaaa") => req(`/api/tables/${n}/cart`, { method: "POST", body: { changes, device } });
@@ -694,6 +717,52 @@ test("テーブルのカート：2台が同じカートを注文しても、2回
   assert.equal(c.body.code, "cart_changed");
   assert.deepEqual((await req("/api/tables/10/cart")).body.lines.map((l) => [l.itemId, l.qty]), [["s1", 1], ["a2", 1]]);
   await req("/api/tables/10/cart", { method: "POST", body: { changes: [{ itemId: "s1", options: { pastaSize: [0] }, delta: -1 }, { itemId: "a2", options: {}, delta: -1 }] } });
+});
+
+test("テーブルのカート：だれが入れたかを、自分の分とほかのスマホの分に分けて返す（B-072）", async () => {
+  const A = "aaaaaaaaaaaaaaaa", B = "bbbbbbbbbbbbbbbb", C = "cccccccccccccccc";
+  const pasta = { itemId: "s1", options: { pastaSize: [0] } };
+  const change = (device, delta, line = pasta) => req("/api/tables/14/cart", { method: "POST", body: { device, changes: [{ ...line, delta }] } });
+  const see = async (device) => {
+    const res = await fetch(`${base}/api/tables/14/cart`, { headers: { "X-Device-Id": device } });
+    const text = await res.text();
+    for (const id of [A, B, C]) assert.ok(!text.includes(id), "端末IDは返さない");
+    return JSON.parse(text).lines.map((l) => [l.qty, l.mine, l.others]);
+  };
+  const first = (await change(A, 2)).body.lines[0];
+  assert.deepEqual([first.qty, first.mine, first.others], [2, 2, 0], "変えた応答にも付く");
+  await change(B, 1);
+  await change(C, 1);
+  assert.deepEqual(await see(A), [[4, 2, 2]]);
+  assert.deepEqual(await see(B), [[4, 1, 3]]);
+  assert.deepEqual(await see("dddddddddddddddd"), [[4, 0, 4]]);
+  // 端末IDなし・形の違うIDでは、今までどおりの形
+  assert.deepEqual((await req("/api/tables/14/cart")).body.lines, [{ ...pasta, qty: 4 }]);
+  assert.deepEqual(await see("__proto__"), [[4, undefined, undefined]]);
+
+  // 減らすと、減らしたスマホの分から先に引く。自分の分より多く減らすと、ほかのスマホの分（多い順）へ
+  await change(B, -2);
+  assert.deepEqual(await see(A), [[2, 1, 1]]);
+  assert.deepEqual(await see(B), [[2, 0, 2]]);
+  assert.deepEqual(await see(C), [[2, 1, 1]]);
+
+  // A が2つ注文する間に B が1つ足した → 残りの1つは B の分
+  await change(B, 1);
+  await req("/api/orders", { method: "POST", body: { mode: "eatin", tableNo: 14, sharedCart: true, device: A, lines: [{ ...pasta, qty: 1 }] } });
+  assert.deepEqual(await see(A), [[2, 0, 2]], "注文した分は、送ったスマホの分から引く");
+
+  // 端末IDのない変更は「分からない分」：どちらにも数えない。減らすときは、ほかのスマホの分より先に引く
+  await change(undefined, 1);
+  assert.deepEqual(await see(A), [[3, 0, 2]]);
+  await change(A, -1);
+  assert.deepEqual(await see(A), [[2, 0, 2]]);
+  await change(A, -2);
+  assert.deepEqual(await see(A), []);
+
+  // 99 で止まったときも、合計は数を超えない
+  await change(A, 98); await change(B, 5);
+  assert.deepEqual(await see(A), [[99, 98, 1]]);
+  await change(A, -99);
 });
 
 test("テーブルのカート：同じ requestId の送り直しは、もう一度足さない", async () => {

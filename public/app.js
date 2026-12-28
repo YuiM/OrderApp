@@ -471,7 +471,11 @@
   let menuPending = false;
   function refreshMenu() {
     const ok = !document.hidden && !state.sheet && !state.callOpen && !state.confirmOpen && (state.view === "menu" || state.view === "cart");
-    if (!ok) { menuPending = true; return; }
+    if (!ok) {
+      menuPending = true;
+      if (state.confirmOpen && !document.hidden) checkOrderingInConfirm();
+      return;
+    }
     menuPending = false;
     const wasOpen = D?.shop.ordering.open;
     loadMenu({ quiet: true }).then(() => {
@@ -844,8 +848,36 @@
     $("#allergyMissedText").textContent = t(m.no == null ? "missed.maybe" : "missed.ordered", { no: m.no == null ? "" : pad(m.no), list: alList(m.list) });
     $("#allergyMissedAsk").hidden = !currentTable();
   }
+  // だれが入れた料理か（B-072）：ほかのスマホが入れた料理が1つでもあるときだけ出す（1人のときは出さない）
+  const lineSplit = (c) => TC.split(shared.seen.get(c.key), c.qty);
+  const cartMixed = () => !!shared.table && state.cart.some((c) => lineSplit(c).others > 0);
+  /** カートの1行に付ける「あなた」「ほかのスマホ」。両方が入れた行だけ数も書く */
+  function ownerTags(c) {
+    const s = lineSplit(c);
+    const parts = [["me", s.mine], ["others", s.others]].filter(([, n]) => n > 0);
+    if (!parts.length) return ""; // 入れたスマホが分からない
+    const label = ([who, n]) => (n === c.qty ? t(`share.${who}`) : t("share.part", { who: t(`share.${who}`), n }));
+    return `<div class="owner-tags"><span class="sr-only">${esc(t("share.who", { list: parts.map(label).join(EN() ? ", " : "、") }))}</span>${parts.map((p) => `<span class="owner-tag ${p[0]}" aria-hidden="true">${esc(label(p))}</span>`).join("")}</div>`;
+  }
+  /** 合計の下の内訳（両方が入れたときだけ）。入れたスマホが分からない分があるときは、足しても合計にならないので出さない */
+  function renderShareSum() {
+    const sum = { me: { n: 0, yen: 0 }, others: { n: 0, yen: 0 } };
+    let unknown = 0;
+    for (const c of state.cart) {
+      const s = lineSplit(c);
+      const unit = unitPrice(itemById[c.id], c.opts);
+      sum.me.n += s.mine; sum.me.yen += s.mine * unit;
+      sum.others.n += s.others; sum.others.yen += s.others * unit;
+      unknown += s.unknown;
+    }
+    const box = $("#shareSum");
+    box.hidden = !cartMixed() || !sum.me.n || unknown > 0;
+    box.innerHTML = box.hidden ? "" : `<h3>${esc(t("share.sumTitle"))}</h3>${["me", "others"].map((who) =>
+      `<div class="sum-row"><span>${esc(t("share.sumLine", { who: t(`share.${who}`), n: sum[who].n }))}</span><span>${yen(sum[who].yen)}</span></div>`).join("")}`;
+  }
   function renderCart() {
     if (!D) return;
+    const mixed = cartMixed();
     const empty = state.cart.length === 0;
     $("#cartEmpty").hidden = !empty;
     // 同じテーブルのスマホと共有していることを伝える（B-043）
@@ -865,6 +897,7 @@
         <div class="item-info">
           <div class="item-name">${esc(nm(item))}</div>
           ${label ? `<div class="cart-opts">${esc(label)}</div>` : ""}
+          ${mixed ? ownerTags(c) : ""}
           ${lineWarn(item, c.opts)}
           <button class="remove-btn" data-remove="${idx}" aria-label="${esc(t("cart.removeItem", { name: nm(item) }))}" style="align-self:flex-start">${esc(t("cart.remove"))}</button>
           <div class="cart-row">
@@ -886,6 +919,7 @@
     $("#taxLabel").textContent = t("sum.tax", { rate: D.shop.taxRate });
     $("#tax").textContent = yen(tax);
     $("#total").textContent = yen(total);
+    renderShareSum();
     const eta = etaMinutes(state.cart.map((c) => itemById[c.id].cat));
     $("#etaValue").textContent = t("eta.min", { n: eta });
 
@@ -920,6 +954,7 @@
     const time = $("#timeSelect").selectedOptions[0]?.textContent || "";
     const name = $("#nameInput").value.trim();
     const note = $("#noteInput").value.trim();
+    const mixed = cartMixed();
     $("#confirmDetail").innerHTML = `
       <div class="line"><span>${esc(t(eatin ? "d.eatin" : "d.takeout"))}</span><span>${esc(eatin ? t("d.table", { n: tableNo }) : t("d.pickup", { t: time }))}</span></div>
       ${name ? `<div class="line"><span>${esc(t("d.name"))}</span><span>${esc(t("d.honorific", { name }))}</span></div>` : ""}
@@ -930,14 +965,44 @@
       ${state.cart.map((c) => {
         const item = itemById[c.id];
         const op = optionLabel(item, c.opts, { all: true });
-        return `<div class="line"><span>${esc(nm(item))} <strong>×${c.qty}</strong>${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}${lineWarn(item, c.opts)}</span><span>${yen(lineTotal(c))}</span></div>`;
+        return `<div class="line"><span>${esc(nm(item))} <strong>×${c.qty}</strong>${op ? `<br><small class="cart-opts">${esc(op)}</small>` : ""}${mixed ? ownerTags(c) : ""}${lineWarn(item, c.opts)}</span><span>${yen(lineTotal(c))}</span></div>`;
       }).join("")}
       <div class="line confirm-count"><span>${esc(t("confirm.count", { n: cartCount() }))}</span><span></span></div>
       <div class="line confirm-total"><span>${esc(t("d.total"))}</span><span>${yen(cartTotal())}</span></div>`;
     $("#confirmSend").textContent = t("confirm.send", { total: yen(cartTotal()) });
     $("#toast").classList.remove("show"); // 「カートに追加しました」が確認の内容に重ならないように
     state.confirmOpen = true;
+    renderConfirmClosed();
     showSheet("#confirmSheet");
+  }
+
+  /** 確認の画面を開いている間に受付が止まったら、その場で送れなくして理由を出す。再開したら戻す（B-073） */
+  function renderConfirmClosed() {
+    const o = D.shop.ordering;
+    const box = $("#confirmClosed");
+    const text = o.open ? "" : `${o.reason === "paused" ? "⏸" : "🕘"} ${closedText(o.reason)}`;
+    box.hidden = o.open;
+    if (box.textContent !== text) box.textContent = text;
+    // 押せなくなったボタンに読み上げの位置が残らないように、「戻って直す」へ移す
+    if (!o.open && document.activeElement === $("#confirmSend")) $("#confirmBack").focus({ preventScroll: true });
+    $("#confirmSend").disabled = !o.open;
+    $("#confirmSend").textContent = o.open ? t("confirm.send", { total: yen(cartTotal()) }) : t("bar.closed");
+  }
+  let orderingCheck = 0;
+  async function checkOrderingInConfirm() {
+    const seq = ++orderingCheck;
+    try {
+      const { shop } = await api("/api/menu");
+      if (seq !== orderingCheck || !state.confirmOpen) return; // 閉じたあとは refreshMenu が読み直す
+      const was = D.shop.ordering.open;
+      D.shop.ordering = shop.ordering;
+      renderConfirmClosed();
+      if (was !== shop.ordering.open) {
+        renderOrdering();
+        renderBottomBar();
+        if (shop.ordering.open) announce(t("ordering.resumed")); // 止まったときは role=alert が読む
+      }
+    } catch { /* 読めなくても、送ったときにサーバーが確かめる */ }
   }
 
   async function placeOrder() {
@@ -970,7 +1035,7 @@
       state.pending = null;
       state.history = [order, ...state.history.filter((o) => o.publicId !== order.publicId)];
       state.cart = [];
-      if (shared.table) { shared.base = []; saveBase(); shared.pendingRemote = true; } // サーバーは注文した分だけ差し引き済み
+      if (shared.table) { shared.base = []; shared.seen = new Map(); saveBase(); shared.pendingRemote = true; } // サーバーは注文した分だけ差し引き済み
       $("#noteInput").value = "";
       store.set("ts_allergy_off", ""); // 「伝えない」はこの注文だけ。次の注文・次の来店に残さない
       if (eatin) state.table = tableNo;
@@ -1008,7 +1073,7 @@
   // 確認の画面を開いている間・送っている間は、ほかのスマホの変更を手元に入れない（見た内容と違うものを送らないため）
   const TC = window.tableCart;
   const DEVICE = store.get("ts_device", null) || (() => { const id = randomId(); store.set("ts_device", id); return id; })();
-  const shared = { table: "", base: [], timer: 0, inflight: null, pendingRemote: false, req: null, at: 0 };
+  const shared = { table: "", base: [], seen: new Map(), timer: 0, inflight: null, pendingRemote: false, req: null, at: 0 };
   const saveBase = () => { shared.at = Date.now(); store.set("ts_cart_base", { table: shared.table, lines: shared.base, at: shared.at }); };
   const CART_KEEP_MS = 90 * 60_000; // サーバーがテーブルのカートを残す時間（service.js の TABLE_CART_IDLE_MS）と同じ
   const holdRemote = () => state.confirmOpen || state.submitting;
@@ -1065,6 +1130,7 @@
   /** サーバーのカートに、まだ送っていない変更（pending）を重ねて手元のカートにする */
   function adoptServer(lines, pending, notify) {
     const before = state.cart;
+    shared.seen = new Map(lines.map((l) => [TC.keyOf(l.itemId, l.options), l])); // だれが入れたか（B-072）
     shared.base = TC.fromServer(lines);
     state.cart = TC.apply(shared.base, pending);
     store.set("ts_cart", state.cart);
@@ -1088,7 +1154,7 @@
     if (shared.inflight) await shared.inflight;
     shared.pendingRemote = false;
     try {
-      const res = await api(`/api/tables/${shared.table}/cart`);
+      const res = await api(`/api/tables/${shared.table}/cart`, { headers: { "X-Device-Id": DEVICE } });
       if (holdRemote()) { shared.pendingRemote = true; return; }
       if (!known) checkMissed(shared.base, res.lines);
       adoptServer(res.lines, TC.diff(shared.base, state.cart), notify);

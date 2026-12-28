@@ -82,6 +82,24 @@
     return out;
   }
 
+  /**
+   * 1行のうち、このスマホ（mine）とほかのスマホ（others）が入れた数（B-072）。
+   * seen はサーバーから最後に受け取った { qty, mine, others }、qty は今の手元の数。まだ送っていない分は、
+   * サーバー（service.js の nextOwners）と同じ引き方で先に見せる：増やした分は自分、減らした分は 自分 → 分からない分 → ほか
+   */
+  function split(seen, qty) {
+    let mine = seen?.mine || 0;
+    let others = seen?.others || 0;
+    let unknown = Math.max(0, (seen?.qty || 0) - mine - others);
+    let left = mine + others + unknown - qty;
+    if (left < 0) return { mine: mine - left, others, unknown };
+    const cut = (n) => { const q = Math.min(left, n); left -= q; return n - q; };
+    mine = cut(mine);
+    unknown = cut(unknown);
+    others = cut(others);
+    return { mine, others, unknown };
+  }
+
   /** 保存してある base が、このテーブルのものなら使う（別のテーブル・壊れた値なら空） */
   function savedBase(saved, table) {
     if (!saved || typeof saved !== "object" || String(saved.table) !== String(table) || !Array.isArray(saved.lines)) return [];
@@ -102,7 +120,7 @@
     return { cart: kept, dropped: count(kept) < count(cart) };
   }
 
-  const api = { canonical, keyOf, diff, apply, fromServer, rebase, added, savedBase, carryOver, MAX_QTY };
+  const api = { canonical, keyOf, diff, apply, fromServer, rebase, added, savedBase, carryOver, split, MAX_QTY };
   if (typeof module === "object" && module.exports) module.exports = api;
   root.tableCart = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

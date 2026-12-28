@@ -7,7 +7,7 @@ import {
   listOrders, updateStatus, summary, setSeasonMode, getOrdering, setOrdering,
   listBills, settleOrders, createSession, checkSession, deleteSession, businessDate,
   createCall, listOpenCalls, handleCall,
-  tableNoOf, getTableCart, changeTableCart, clearTableCart, checkTableCartRequest,
+  tableNoOf, getTableCart, changeTableCart, clearTableCart, checkTableCartRequest, deviceId,
 } from "./service.js";
 import {
   securityHeaders, RateLimiter, pickEncoding, compress, etagOf, parseCookies, safeEqual,
@@ -110,7 +110,7 @@ export function createApp({
   function publishTableCart(tableNo, data) {
     for (const c of clients) if (c.kind === "menu" && c.tableNo === tableNo) send(c, "cart", { tableNo, ...data });
   }
-  const deviceOf = (body) => (typeof body?.device === "string" && /^[0-9a-f]{8,64}$/.test(body.device) ? body.device : "");
+  const deviceOf = (body) => deviceId(body?.device);
   function publishOrder(order, event) {
     for (const c of clients) {
       if (c.kind === "kitchen") send(c, event, order);
@@ -268,7 +268,8 @@ export function createApp({
 
     // テーブルのカート（B-043）：同じテーブルのスマホ数台で1つのカートを作る
     if ((match = p.match(/^\/api\/tables\/(\d{1,3})\/cart$/))) {
-      if (m === "GET") return json(req, res, 200, getTableCart(db, match[1], now));
+      // 端末IDは、アドレスの記録に残らないようにヘッダーで受け取る（B-072）
+      if (m === "GET") return json(req, res, 200, getTableCart(db, match[1], now, deviceId(req.headers["x-device-id"])));
       if (m === "POST") {
         // IP ごと（店の Wi-Fi では同じ IP になるので多め）は先に、テーブルごとは形を確かめてから数える
         // （壊れた要求を送り続けて、ほかのお客様のテーブルを止められないように）
@@ -278,9 +279,9 @@ export function createApp({
         // 同じ requestId の再送は、もう一度足さずに今のカートを返す（応答が届かず送り直したとき）
         const rid = typeof body?.requestId === "string" && /^[0-9a-f]{8,64}$/.test(body.requestId) ? `${n}:${body.requestId}` : "";
         const seenAt = rid && cartRequests.get(rid);
-        if (seenAt && Date.now() - seenAt <= 10 * 60_000) return json(req, res, 200, getTableCart(db, n, now));
+        if (seenAt && Date.now() - seenAt <= 10 * 60_000) return json(req, res, 200, getTableCart(db, n, now, deviceOf(body)));
         limited(cartTableLimiter.take(`t${n}`), "このテーブルのカートの操作が短時間に多すぎます。スタッフにお声がけください");
-        const cart = changeTableCart(db, n, body.changes, now);
+        const cart = changeTableCart(db, n, body.changes, now, deviceOf(body));
         if (rid) rememberCartRequest(rid);
         publishTableCart(cart.tableNo, { type: "changed", device: deviceOf(body) });
         return json(req, res, 200, cart);

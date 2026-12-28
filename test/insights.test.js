@@ -677,6 +677,63 @@ test("文言：英語は数で単数・複数を分け（B-059）、季節限定
   for (const key of ["sec.seasonMore", "form.notePhTakeout"]) assert.equal(src.split(`"${key}"`).length - 1, 2, key);
 });
 
+test("だれが入れたか（B-072）：送る前の表示が、サーバーの数え方と同じになる", async () => {
+  const vm = await import("node:vm");
+  const { nextOwners } = await import("../server/service.js");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/table-cart.js", import.meta.url), "utf8"), ctx);
+  const { split } = ctx.tableCart;
+  // 自分・ほか2台・分からない分の組み合わせを、0〜増やした数まで総当たりで比べる
+  for (let me = 0; me <= 3; me++) for (let b = 0; b <= 2; b++) for (let c = 0; c <= 2; c++) for (let unknown = 0; unknown <= 2; unknown++) {
+    const from = me + b + c + unknown;
+    const owners = Object.fromEntries(Object.entries({ me, b, c }).filter(([, q]) => q));
+    for (let to = 0; to <= from + 2; to++) {
+      const after = nextOwners(owners, from, to, "me");
+      const others = (after.b || 0) + (after.c || 0);
+      const s = split({ qty: from, mine: me, others: b + c }, to);
+      assert.deepEqual([s.mine, s.others, s.unknown], [after.me || 0, others, to - (after.me || 0) - others], JSON.stringify({ me, b, c, unknown, to }));
+      assert.equal(s.mine + s.others + s.unknown, to);
+    }
+  }
+  assert.deepEqual({ ...split(undefined, 2) }, { mine: 2, others: 0, unknown: 0 }, "まだサーバーに届いていない行は自分の分");
+});
+
+test("確認の画面を開いたまま受付が止まる・再開する（B-073）：ボタンと知らせをその場で変える", async () => {
+  const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const src = app.match(/  function renderConfirmClosed\(\) \{[\s\S]*?\n  \}\n  let orderingCheck = 0;\n  async function checkOrderingInConfirm\(\) \{[\s\S]*?\n  \}\n/)[0];
+  const el = (id) => ({ id, hidden: true, textContent: "", disabled: false, focus() { document.activeElement = this; } });
+  const els = { "#confirmClosed": el("closed"), "#confirmSend": el("send"), "#confirmBack": el("back") };
+  const document = { activeElement: els["#confirmSend"] };
+  const D = { shop: { ordering: { open: true } } };
+  const state = { confirmOpen: true };
+  const queue = [];
+  const said = [];
+  const api = () => new Promise((resolve, reject) => queue.push({ resolve, reject }));
+  const check = new Function("D", "state", "api", "$", "document", "t", "closedText", "yen", "cartTotal", "renderOrdering", "renderBottomBar", "announce",
+    `${src}; return checkOrderingInConfirm;`)(D, state, api, (s) => els[s], document, (k) => k, (r) => r, String, () => 100, () => {}, () => {}, (m) => said.push(m));
+  const menu = (open) => ({ shop: { ordering: { open, reason: open ? undefined : "paused" } } });
+
+  let p = check(); queue.shift().resolve(menu(false)); await p;
+  assert.equal(els["#confirmSend"].disabled, true);
+  assert.equal(els["#confirmClosed"].hidden, false);
+  assert.equal(document.activeElement.id, "back", "押せなくなったボタンに位置を残さない");
+  p = check(); queue.shift().resolve(menu(true)); await p;
+  assert.equal(els["#confirmSend"].disabled, false);
+  assert.equal(els["#confirmClosed"].hidden, true);
+  assert.deepEqual(said, ["ordering.resumed"]);
+  // 応答の順が入れ替わっても、あとから聞いたほうを使う。通信の失敗では今のまま
+  const p1 = check(), p2 = check();
+  queue[1].resolve(menu(false)); await p2; queue[0].resolve(menu(true)); await p1; queue.length = 0;
+  assert.equal(els["#confirmSend"].disabled, true);
+  p = check(); queue.shift().reject(new Error("x")); await p;
+  assert.equal(els["#confirmSend"].disabled, true);
+  // 閉じたあとに届いた応答は使わない（閉じたときの読み直しに任せる）
+  state.confirmOpen = false;
+  p = check(); queue.shift().resolve(menu(true)); await p;
+  assert.equal(D.shop.ordering.open, false);
+  assert.match(app, /if \(state\.confirmOpen && !document\.hidden\) checkOrderingInConfirm\(\);/);
+});
+
 test("テーブルのカート（B-043）：app.js より先に読み込み、文言は日本語と英語の両方", () => {
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.ok(html.indexOf("table-cart.js") > 0 && html.indexOf("table-cart.js") < html.indexOf("\"app.js\""));
@@ -688,7 +745,7 @@ test("テーブルのカート（B-043）：app.js より先に読み込み、�
   const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
   const ctx = { window: {} };
   new Function("window", src)(ctx.window);
-  for (const k of ["share.note", "share.added", "share.ordered", "err.cart_invalid", "err.cart_full", "err.cart_changed"]) {
+  for (const k of ["share.me", "share.others", "share.part", "share.who", "share.sumTitle", "share.sumLine", "share.note", "share.added", "share.ordered", "err.cart_invalid", "err.cart_full", "err.cart_changed"]) {
     assert.ok(ctx.window.I18N.ja[k] && ctx.window.I18N.en[k], k);
   }
 });
