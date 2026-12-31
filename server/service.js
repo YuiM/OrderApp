@@ -383,7 +383,7 @@ export function createOrder(db, input, now = new Date(), opts = {}) {
     // テーブルのカートから注文する（B-043）：注文する数がカートに残っていなければ断る（注文ごと取り消す）。
     // 同じテーブルのほかのスマホが先に同じ料理を注文した・減らしたときに、二重に注文されないように
     if (input.sharedCart === true && o.mode === "eatin") {
-      applyTableCart(db, o.tableNo, o.lines.map((l) => ({ itemId: l.itemId, options: l.options, delta: -l.qty })), now, { fromOrder: true });
+      applyTableCart(db, o.tableNo, o.lines.map((l) => ({ itemId: l.itemId, options: l.options, delta: -l.qty })), now, { fromOrder: true, device: deviceId(input.device) });
     }
     return orderId;
   });
@@ -594,6 +594,8 @@ function requireTable(v) {
   if (!n) throw new HttpError(400, "テーブル番号を選択してください", "table_required");
   return n;
 }
+/** 端末ID（16進数8〜64文字）ならその値、でなければ空（だれが入れたか分からない扱い） */
+export const deviceId = (v) => (typeof v === "string" && /^[0-9a-f]{8,64}$/.test(v) ? v : "");
 /** カートの行の比べ方をそろえる：選んだ番号がないグループは省き、グループ名の順に並べる */
 function cartOptionsKey(normalized) {
   return JSON.stringify(Object.fromEntries(Object.keys(normalized).sort().filter((k) => normalized[k].length).map((k) => [k, normalized[k]])));
@@ -604,23 +606,60 @@ function expireTableCart(db, n, now) {
     db.prepare("DELETE FROM table_cart_lines WHERE table_no = ?").run(n);
   }
 }
-function readTableCart(db, n) {
-  const rows = db.prepare("SELECT item_id, options, qty FROM table_cart_lines WHERE table_no = ? ORDER BY id").all(n);
-  return { tableNo: n, lines: rows.map((r) => ({ itemId: r.item_id, options: JSON.parse(r.options), qty: r.qty })) };
+/**
+ * device（読んだスマホ）があれば、各行に mine（そのスマホが入れた数）と others（ほかのスマホが入れた数）を付ける（B-072）。
+ * ほかのスマホの端末IDや台数は返さない。mine + others が qty より少なければ、残りは入れたスマホが分からない分
+ */
+function readTableCart(db, n, device = "") {
+  const rows = db.prepare("SELECT item_id, options, qty, owners FROM table_cart_lines WHERE table_no = ? ORDER BY id").all(n);
+  return {
+    tableNo: n,
+    lines: rows.map((r) => {
+      const line = { itemId: r.item_id, options: JSON.parse(r.options), qty: r.qty };
+      if (!device) return line;
+      let mine = 0, others = 0;
+      for (const [id, q] of Object.entries(JSON.parse(r.owners))) id === device ? (mine += q) : (others += q);
+      return { ...line, mine, others };
+    }),
+  };
+}
+/**
+ * 行の数が from → to に変わったあとの「どのスマホがいくつ入れたか」。
+ * 増えた分は変えたスマホのもの。減った分は、変えたスマホの分 → 分からない分 → ほかのスマホの分（多い順）から引く
+ * （同じ引き方を、送る前の表示のために public/table-cart.js の split でも行う）
+ */
+export function nextOwners(owners, from, to, device) {
+  const m = new Map(Object.entries(owners));
+  if (to > from) {
+    if (device) m.set(device, (m.get(device) || 0) + to - from);
+  } else {
+    let left = from - to;
+    const take = (id) => {
+      const q = Math.min(left, m.get(id) || 0);
+      if (!q) return;
+      left -= q;
+      if (m.get(id) === q) m.delete(id); else m.set(id, m.get(id) - q);
+    };
+    const unknown = from - [...m.values()].reduce((s, q) => s + q, 0);
+    if (device) take(device);
+    left -= Math.min(left, unknown);
+    for (const [id] of [...m].sort((a, b) => b[1] - a[1])) take(id);
+  }
+  return Object.fromEntries(m);
 }
 
-export function getTableCart(db, tableNo, now = new Date()) {
+export function getTableCart(db, tableNo, now = new Date(), device = "") {
   const n = requireTable(tableNo);
   expireTableCart(db, n, now);
-  return readTableCart(db, n);
+  return readTableCart(db, n, device);
 }
 
 /**
  * テーブルのカートを変える。changes: [{ itemId, options, delta }]（delta は増やす数。マイナスで減らす）。
  * 0 以下になった行は消す。増やすときは売り切れ・季節外・必須の選択を確かめる（注文から差し引くときは確かめない）
  */
-export function changeTableCart(db, tableNo, changes, now = new Date()) {
-  return transaction(db, () => applyTableCart(db, tableNo, changes, now));
+export function changeTableCart(db, tableNo, changes, now = new Date(), device = "") {
+  return transaction(db, () => applyTableCart(db, tableNo, changes, now, { device }));
 }
 /** カートの変更の形を確かめる（回数制限で数える前に、壊れた要求を断るため） */
 export function checkTableCartRequest(tableNo, changes) {
@@ -634,14 +673,14 @@ export function checkTableCartRequest(tableNo, changes) {
  * changeTableCart の中身（トランザクションの中で呼ぶ）。fromOrder のときは注文から差し引く：
  * 注文する数がカートに残っていなければ 409 cart_changed（ほかのスマホが先に注文した・減らした）
  */
-function applyTableCart(db, tableNo, changes, now, { fromOrder = false } = {}) {
+function applyTableCart(db, tableNo, changes, now, { fromOrder = false, device = "" } = {}) {
   const n = checkTableCartRequest(tableNo, changes);
   const itemStmt = db.prepare("SELECT * FROM items WHERE id = ?");
   const groups = getMenu(db, { all: true, now }).optionGroups;
   const season = getSeasonInfo(db, now);
   const ts = now.toISOString();
   expireTableCart(db, n, now);
-  const find = db.prepare("SELECT id, qty FROM table_cart_lines WHERE table_no = ? AND item_id = ? AND options = ?");
+  const find = db.prepare("SELECT id, qty, owners FROM table_cart_lines WHERE table_no = ? AND item_id = ? AND options = ?");
   for (const c of changes) {
     if (!isPlainObject(c)) throw new HttpError(400, "カートの変更が不正です", "cart_invalid");
     const delta = c.delta;
@@ -664,16 +703,17 @@ function applyTableCart(db, tableNo, changes, now, { fromOrder = false } = {}) {
       throw new HttpError(409, "同じテーブルのほかのスマホで、カートが変わりました。内容を確かめてから、もう一度お送りください", "cart_changed");
     }
     const qty = Math.min(MAX_QTY, (row?.qty ?? 0) + delta);
+    const owners = JSON.stringify(nextOwners(row ? JSON.parse(row.owners) : {}, row?.qty ?? 0, Math.max(0, qty), device));
     if (row && qty <= 0) db.prepare("DELETE FROM table_cart_lines WHERE id = ?").run(row.id);
-    else if (row) db.prepare("UPDATE table_cart_lines SET qty = ?, updated_at = ? WHERE id = ?").run(qty, ts, row.id);
+    else if (row) db.prepare("UPDATE table_cart_lines SET qty = ?, owners = ?, updated_at = ? WHERE id = ?").run(qty, owners, ts, row.id);
     else if (qty > 0) {
       const { count } = db.prepare("SELECT COUNT(*) AS count FROM table_cart_lines WHERE table_no = ?").get(n);
       if (count >= MAX_LINES) throw new HttpError(400, "一度に注文できる品数を超えています", "cart_full");
-      db.prepare("INSERT INTO table_cart_lines (table_no, item_id, options, qty, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-        .run(n, item.id, key, qty, ts, ts);
+      db.prepare("INSERT INTO table_cart_lines (table_no, item_id, options, qty, owners, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(n, item.id, key, qty, owners, ts, ts);
     }
   }
-  return readTableCart(db, n);
+  return readTableCart(db, n, device);
 }
 
 /** テーブルのカートを空にする（レジで会計が済んだとき。次のお客様に前の料理が残らないように） */

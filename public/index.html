@@ -137,6 +137,8 @@
         <div class="sum-row"><span data-i18n="sum.subtotal">小計</span><span id="subtotal">¥0</span></div>
         <div class="sum-row"><span id="taxLabel"></span><span id="tax">¥0</span></div>
         <div class="sum-row total"><span data-i18n="sum.total">合計</span><span id="total">¥0</span></div>
+        <!-- 同じテーブルの数台で入れたとき、だれがいくら分を入れたか（B-072） -->
+        <div class="share-sum" id="shareSum" hidden></div>
       </section>
     </main>
 
@@ -262,6 +264,8 @@
     <div class="sheet-footer confirm-footer">
       <button class="btn btn-outline" id="confirmBack" data-i18n="confirm.back">戻って直す</button>
       <button class="btn btn-primary grow" id="confirmSend"></button>
+      <!-- 確認の画面を開いている間に受付が止まったとき。品数が多くても見えるよう、ボタンの上に出す（B-073） -->
+      <p class="notice confirm-closed" id="confirmClosed" role="alert" hidden></p>
     </div>
   </section>
 

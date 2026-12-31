@@ -270,6 +270,14 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 .opt.blocked { opacity: .5; cursor: not-allowed; }
 .opt.blocked .opt-al { color: var(--danger); font-weight: 700; }
 .share-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; line-height: 1.5; }
+/* だれが入れた料理か（B-072）：自分の分は塗り、ほかのスマホの分は枠だけ。色だけでなく文字でも分かる */
+.owner-tags { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.owner-tag { padding: 1px 8px; border-radius: 6px; border: 1.5px solid var(--accent); font-size: 13px; font-weight: 700; line-height: 1.5; color: var(--text); white-space: nowrap; }
+.owner-tag.me { background: var(--accent-soft); border-color: var(--accent-soft); }
+.share-sum { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.share-sum h3 { margin: 0 0 2px; font-size: 14px; }
+.share-sum .sum-row { color: var(--text); gap: 12px; }
+.share-sum .sum-row span:last-child { white-space: nowrap; font-weight: 700; }
 .cart-warn { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--danger); }
 .opt-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .opt-head h3 { font-size: 15px; margin: 0; }
@@ -321,12 +329,13 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 
 /* Cart */
 .card { background: var(--surface); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); margin-bottom: 12px; }
-.cart-list { display: grid; gap: 10px; margin-bottom: 12px; }
+.cart-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
 .cart-item { display: flex; gap: 12px; align-items: flex-start; }
 .cart-item .thumb { width: 64px; height: 64px; font-size: 32px; }
 .cart-item .item-info { gap: 2px; }
 .cart-opts { font-size: 12px; color: var(--muted); }
-.cart-row { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+.cart-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; justify-content: space-between; margin-top: 6px; }
+.cart-row .qty { margin-left: auto; } /* 幅が足りなければ値段の下へ（B-077） */
 .cart-row .qty { padding: 2px; }
 .cart-row .qty-btn { width: 34px; height: 34px; font-size: 18px; }
 /* 見た目は小さいまま、押せる範囲を 44px に広げる（B-075） */
@@ -398,6 +407,7 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 /* 上に「注文する」、下に「戻って直す」。カートの「注文内容を確認する」と同じ位置は「戻って直す」にし、二度押しで送られないようにする */
 .confirm-footer { flex-direction: column-reverse; align-items: stretch; }
 .confirm-footer .btn { width: 100%; }
+.confirm-footer .notice { margin: 0; }
 
 /* History */
 .history-card .h-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -571,6 +581,15 @@ html[data-text="large"] .call-btn { padding: 6px 9px; }
 
 /* Larger text (readability) */
 html[data-text="large"] body { zoom: 1.15; }
+/* 大きい文字でも、ボタンや値段の言葉の途中で折れないように（B-077） */
+.party-actions .btn { padding: 0 14px; white-space: nowrap; }
+.party-actions .btn.grow { flex: 1 1 auto; }
+.price small { white-space: nowrap; }
+.table-banner, .order-watch .ow-title { text-wrap: balance; word-break: auto-phrase; }
+html[data-text="large"] .shop-name { font-size: clamp(17px, 5vw, 21px); }
+/* 幅が足りなければ「カートに追加」と値段の2段にする */
+html[data-text="large"] #addToCartBtn { flex-wrap: wrap; gap: 0 8px; padding: 4px 12px; }
+#addToCartBtn span { white-space: nowrap; }
 
 /* ---------- テーマ：トラットリアらしさ（色・書体） ---------- */
 /* 生成りの紙のような背景（画像を使わずグラデーションだけで） */

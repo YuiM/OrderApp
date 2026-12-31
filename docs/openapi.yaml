@@ -42,7 +42,8 @@ components:
         mode: { type: string, enum: [eatin, takeout], example: eatin }
         tableNo: { type: integer, minimum: 1, example: 3 }
         sharedCart: { type: boolean, description: "true のとき（店内飲食）、注文した数だけテーブルのカートから差し引き、同じテーブルのスマホに知らせる（B-043）。カートに足りなければ 409 cart_changed で注文しない" }
-        device: { type: string, description: "注文した端末のID（テーブルのカートの知らせで自分を見分ける）" }
+        device: { type: string, description: "注文した端末のID（テーブルのカートから、その端末が入れた分を先に引く）" }
+        tag: { type: string, description: "送るたびに変える使い捨ての値（16進数8〜64文字）。テーブルのカートの知らせにそのまま載り、自分の注文を見分ける。requestId や device と同じ値にしない" }
         pickupTime: { type: string, example: "できあがり次第" }
         party:
           description: 店内飲食の人数（任意。テイクアウトでは無視）。範囲外・整数でなければ 400（code party_invalid）
@@ -126,7 +127,7 @@ paths:
       summary: メニューの変化のリアルタイム配信（SSE）。売り切れ（type item）・受付の停止と再開（ordering）・季節（season）
       description: >-
         Accept に text/event-stream がない要求は 406（code sse_only）ですぐ断る。届いたら /api/menu を読み直す。
-        ?table=5 を付けると、そのテーブルのカートの変化（event cart、type changed / ordered / cleared、device、orderNo）も届く（B-043）。
+        ?table=5 を付けると、そのテーブルのカートの変化（event cart、type changed / ordered / cleared、tag、orderNo）も届く（B-043）。
         中身は送らないので、受け取ったら /api/tables/{tableNo}/cart を読み直す
       parameters:
         - { name: table, in: query, required: false, schema: { type: integer, minimum: 1 } }
@@ -138,8 +139,10 @@ paths:
       - { name: tableNo, in: path, required: true, schema: { type: integer, minimum: 1 } }
     get:
       summary: テーブルのカート（同じテーブルのスマホ数台で共有。B-043）。最後の変更から90分たつと空になる
+      parameters:
+        - { name: X-Device-Id, in: header, required: false, schema: { type: string, pattern: "^[0-9a-f]{8,64}$" }, description: "読んだ端末のID。付けると各行に mine・others が入る（B-072）" }
       responses:
-        "200": { description: "{ tableNo, lines: [{ itemId, options, qty }] }" }
+        "200": { description: "{ tableNo, lines: [{ itemId, options, qty, mine?, others? }] }。mine はこの端末、others はほかの端末が入れた数。足して qty より少なければ、残りは入れた端末が分からない分" }
         "400": { $ref: "#/components/responses/Error" }
     post:
       summary: テーブルのカートの数を増やす・減らす（delta）。0 以下の行は消える。金額は注文のときにサーバーが決める
@@ -151,7 +154,8 @@ paths:
               type: object
               required: [changes]
               properties:
-                device: { type: string, description: "変えた端末のID（16進数8〜64文字）。知らせで自分の変更を見分ける" }
+                device: { type: string, description: "変えた端末のID（16進数8〜64文字）。だれが入れたかを覚える。ほかの端末には返さない・知らせない" }
+                tag: { type: string, description: "送るたびに変える使い捨ての値（16進数8〜64文字）。知らせにそのまま載り、自分の変更を見分ける" }
                 requestId: { type: string, description: "16進数8〜64文字。同じ ID の送り直し（10分以内）は足さずに今のカートを返す" }
                 changes:
                   type: array
@@ -165,7 +169,7 @@ paths:
                       options: { type: object, additionalProperties: { type: array, items: { type: integer } }, example: { pastaSize: [0] } }
                       delta: { type: integer, minimum: -99, maximum: 99, example: 1 }
       responses:
-        "200": { description: "変えたあとのカート" }
+        "200": { description: "変えたあとのカート（device を付けたときは mine・others も）" }
         "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }

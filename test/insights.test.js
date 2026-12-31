@@ -677,6 +677,103 @@ test("文言：英語は数で単数・複数を分け（B-059）、季節限定
   for (const key of ["sec.seasonMore", "form.notePhTakeout"]) assert.equal(src.split(`"${key}"`).length - 1, 2, key);
 });
 
+test("確認の画面で受付が止まり、再開の応答の前に閉じても、受付停止の表示が残らない（B-073）", async () => {
+  const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const pick = (re) => app.match(re)[0];
+  const src = pick(/  let lastMenuJson = "";\n/) + pick(/  async function loadMenu\([\s\S]*?\n  \}\n/) + pick(/  let orderingCheck = 0;\n  async function checkOrderingInConfirm\(\) \{[\s\S]*?\n  \}\n/);
+  const run = (api, state) => new Function("api", "state", `
+    let D = null, itemById = {};
+    const noop = () => {}, nm = (x) => x?.name, t = (k) => k, EN = () => false, apiWithRetry = api;
+    const save = noop, toast = noop, announce = noop, setupShop = noop, renderTabs = noop, renderAllergenFilter = noop, renderMissed = noop,
+      renderAll = noop, startShared = noop, renderConfirmClosed = noop, renderOrdering = noop, renderBottomBar = noop;
+    ${src}; return { loadMenu, checkOrderingInConfirm, open: () => D.shop.ordering.open };`)(api, state);
+  const menu = (open) => ({ items: [], shop: { ordering: { open } } });
+  // 停止 → 再開の応答が届く前に閉じる → 閉じたときの読み直しの中身は、最初に読んだものと同じ
+  let next = () => Promise.resolve(menu(true));
+  const state = { cart: [], confirmOpen: false };
+  const a = run(() => next(), state);
+  await a.loadMenu();
+  state.confirmOpen = true;
+  next = () => Promise.resolve(menu(false));
+  await a.checkOrderingInConfirm();
+  assert.equal(a.open(), false);
+  let reply;
+  next = () => new Promise((r) => { reply = r; });
+  const late = a.checkOrderingInConfirm();
+  state.confirmOpen = false;
+  next = () => Promise.resolve(menu(true));
+  await a.loadMenu({ quiet: true });
+  reply(menu(true)); await late;
+  assert.equal(a.open(), true, "再開が反映される");
+  // 止まったまま閉じて、そのときの読み直しが失敗し、そのあと再開したとき
+  state.confirmOpen = true;
+  next = () => Promise.resolve(menu(false));
+  await a.checkOrderingInConfirm();
+  state.confirmOpen = false;
+  next = () => Promise.reject(new Error("offline"));
+  assert.equal(await a.loadMenu({ quiet: true }), false);
+  next = () => Promise.resolve(menu(true));
+  await a.loadMenu({ quiet: true });
+  assert.equal(a.open(), true);
+});
+
+test("だれが入れたか（B-072）：送る前の表示が、サーバーの数え方と同じになる", async () => {
+  const vm = await import("node:vm");
+  const { nextOwners } = await import("../server/service.js");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/table-cart.js", import.meta.url), "utf8"), ctx);
+  const { split } = ctx.tableCart;
+  // 自分・ほか2台・分からない分の組み合わせを、0〜増やした数まで総当たりで比べる
+  for (let me = 0; me <= 3; me++) for (let b = 0; b <= 2; b++) for (let c = 0; c <= 2; c++) for (let unknown = 0; unknown <= 2; unknown++) {
+    const from = me + b + c + unknown;
+    const owners = Object.fromEntries(Object.entries({ me, b, c }).filter(([, q]) => q));
+    for (let to = 0; to <= from + 2; to++) {
+      const after = nextOwners(owners, from, to, "me");
+      const others = (after.b || 0) + (after.c || 0);
+      const s = split({ qty: from, mine: me, others: b + c }, to);
+      assert.deepEqual([s.mine, s.others, s.unknown], [after.me || 0, others, to - (after.me || 0) - others], JSON.stringify({ me, b, c, unknown, to }));
+      assert.equal(s.mine + s.others + s.unknown, to);
+    }
+  }
+  assert.deepEqual({ ...split(undefined, 2) }, { mine: 2, others: 0, unknown: 0 }, "まだサーバーに届いていない行は自分の分");
+});
+
+test("確認の画面を開いたまま受付が止まる・再開する（B-073）：ボタンと知らせをその場で変える", async () => {
+  const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const src = app.match(/  function renderConfirmClosed\(\) \{[\s\S]*?\n  \}\n  let orderingCheck = 0;\n  async function checkOrderingInConfirm\(\) \{[\s\S]*?\n  \}\n/)[0];
+  const el = (id) => ({ id, hidden: true, textContent: "", disabled: false, focus() { document.activeElement = this; } });
+  const els = { "#confirmClosed": el("closed"), "#confirmSend": el("send"), "#confirmBack": el("back") };
+  const document = { activeElement: els["#confirmSend"] };
+  const D = { shop: { ordering: { open: true } } };
+  const state = { confirmOpen: true };
+  const queue = [];
+  const said = [];
+  const api = () => new Promise((resolve, reject) => queue.push({ resolve, reject }));
+  const check = new Function("lastMenuJson", "D", "state", "api", "$", "document", "t", "closedText", "yen", "cartTotal", "renderOrdering", "renderBottomBar", "announce",
+    `${src}; return checkOrderingInConfirm;`)("", D, state, api, (s) => els[s], document, (k) => k, (r) => r, String, () => 100, () => {}, () => {}, (m) => said.push(m));
+  const menu = (open) => ({ shop: { ordering: { open, reason: open ? undefined : "paused" } } });
+
+  let p = check(); queue.shift().resolve(menu(false)); await p;
+  assert.equal(els["#confirmSend"].disabled, true);
+  assert.equal(els["#confirmClosed"].hidden, false);
+  assert.equal(document.activeElement.id, "back", "押せなくなったボタンに位置を残さない");
+  p = check(); queue.shift().resolve(menu(true)); await p;
+  assert.equal(els["#confirmSend"].disabled, false);
+  assert.equal(els["#confirmClosed"].hidden, true);
+  assert.deepEqual(said, ["ordering.resumed"]);
+  // 応答の順が入れ替わっても、あとから聞いたほうを使う。通信の失敗では今のまま
+  const p1 = check(), p2 = check();
+  queue[1].resolve(menu(false)); await p2; queue[0].resolve(menu(true)); await p1; queue.length = 0;
+  assert.equal(els["#confirmSend"].disabled, true);
+  p = check(); queue.shift().reject(new Error("x")); await p;
+  assert.equal(els["#confirmSend"].disabled, true);
+  // 閉じたあとに届いた応答は使わない（閉じたときの読み直しに任せる）
+  state.confirmOpen = false;
+  p = check(); queue.shift().resolve(menu(true)); await p;
+  assert.equal(D.shop.ordering.open, false);
+  assert.match(app, /if \(state\.confirmOpen && !document\.hidden\) checkOrderingInConfirm\(\);/);
+});
+
 test("テーブルのカート（B-043）：app.js より先に読み込み、文言は日本語と英語の両方", () => {
   const html = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.ok(html.indexOf("table-cart.js") > 0 && html.indexOf("table-cart.js") < html.indexOf("\"app.js\""));
@@ -684,11 +781,12 @@ test("テーブルのカート（B-043）：app.js より先に読み込み、�
   assert.match(app, /TC\.diff\(shared\.base, state\.cart\)/, "送る変更は table-cart.js で計算する");
   assert.match(app, /e\.code === "cart_changed"/, "先に注文されたときは確認の画面を閉じて今のカートを見せる");
   assert.match(app, /requestId: shared\.req\.id/, "送り直しは同じ requestId");
+  assert.match(app, /sentTags\.includes\(data\.tag\)/, "自分の変更は使い捨ての値で見分ける");
   assert.match(app, /e\.status === 429 \|\| e\.status >= 500/, "混雑・不調では手元のカートを消さない");
   const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
   const ctx = { window: {} };
   new Function("window", src)(ctx.window);
-  for (const k of ["share.note", "share.added", "share.ordered", "err.cart_invalid", "err.cart_full", "err.cart_changed"]) {
+  for (const k of ["share.me", "share.others", "share.part", "share.who", "share.sumTitle", "share.sumLine", "share.note", "share.added", "share.ordered", "err.cart_invalid", "err.cart_full", "err.cart_changed"]) {
     assert.ok(ctx.window.I18N.ja[k] && ctx.window.I18N.en[k], k);
   }
 });
