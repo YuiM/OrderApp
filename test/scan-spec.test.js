@@ -52,12 +52,20 @@ for (const mode of ["public", "staff"]) {
       const server = createApp({ db: openDb(":memory:"), kitchenKey: "test-key", hoursEnforced: false });
       await new Promise((r) => server.listen(0, "127.0.0.1", r));
       try {
-        const res = await fetch(`http://127.0.0.1:${server.address().port}/api/orders`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: zapBody(zapValue(spec, { $ref: "#/components/schemas/OrderRequest" }, useExamples)),
-        });
-        assert.equal(res.status, 201, await res.text());
+        const body = zapBody(zapValue(spec, { $ref: "#/components/schemas/OrderRequest" }, useExamples));
+        // ZAP は同じ値を使い回すので、2回送っても別の注文になることまで見る（requestId があると、2回目から既存の注文が返る）
+        const ids = [];
+        for (let i = 0; i < 2; i++) {
+          const res = await fetch(`http://127.0.0.1:${server.address().port}/api/orders`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body,
+          });
+          const text = await res.text();
+          assert.equal(res.status, 201, `${i + 1}回目：${text}`);
+          ids.push(JSON.parse(text).publicId);
+        }
+        assert.notEqual(ids[0], ids[1], "同じ注文が返った");
       } finally {
         server.closeStreams();
         server.closeAllConnections?.();
