@@ -146,6 +146,8 @@ jobs:
         run: |
           created=$(docker logs app 2>&1 | grep -c "order created" || true)
           echo "orders created during scan: $created"
+          # 足りないときに原因を探せるよう、注文 API の応答コードごとの件数も出す
+          docker logs app 2>&1 | grep "path=/api/orders " | grep -o "status=[0-9]*" | sort | uniq -c || true
           test "$created" -gt 50
       - name: App logs (customer scan)
         if: always()
