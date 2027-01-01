@@ -1,5 +1,5 @@
 // 週1回の ZAP の API スキャン（.github/workflows/security.yml の dast-api）で、正しい注文が作られるかを PR の段階で確かめる。
-// 仕様書に項目を足しただけで、ZAP の送る注文がすべて断られ、検査が素通りになることがある（2026-12-27 の sharedCart）。
+// 仕様書に項目を足しただけで、ZAP の送る注文がすべて断られ、検査が素通りになることがある（2026-12-27 の sharedCart と allergies）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -42,6 +42,9 @@ function zapValue(spec, schema, useExamples) {
   return value;
 }
 
+// ZAP は本文を ISO-8859-1 で送り、表せない文字（日本語）は「?」になる
+const zapBody = (value) => Buffer.from(JSON.stringify(value).replace(/[^\x00-\xff]/g, "?"), "latin1");
+
 for (const mode of ["public", "staff"]) {
   for (const useExamples of [true, false]) {
     test(`ZAP 用の仕様書（${mode}・example ${useExamples ? "あり" : "なし"}）で送る注文が作られる`, { skip: noRuby && "Ruby がない" }, async () => {
@@ -52,7 +55,7 @@ for (const mode of ["public", "staff"]) {
         const res = await fetch(`http://127.0.0.1:${server.address().port}/api/orders`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(zapValue(spec, { $ref: "#/components/schemas/OrderRequest" }, useExamples)),
+          body: zapBody(zapValue(spec, { $ref: "#/components/schemas/OrderRequest" }, useExamples)),
         });
         assert.equal(res.status, 201, await res.text());
       } finally {

@@ -30,6 +30,9 @@ order.delete("requestId")
 # ZAP は真偽値をいつも true で送る。sharedCart が true だと「テーブルのカートに足りない」（409 cart_changed）で
 # すべての注文が断られ、検査が浅くなる（2026-12-27 の週1回のスキャンで、できた注文が 0 件になった）
 order.delete("sharedCart")
+# ZAP は本文を ISO-8859-1 で送るので、日本語は「?」になる。allergies は特定原材料の名前だけを受け付けるため、
+# 付けるとすべての注文が 400（allergies_invalid）で断られる。受け付けない値の確認は単体テストでしている
+order.delete("allergies")
 order["lines"] = { "type" => "array", "minItems" => 1, "maxItems" => 3, "items" => { "$ref" => "#/components/schemas/OrderLine" } }
 
 calls = spec.dig("paths", "/api/calls", "post", "requestBody", "content", "application/json", "schema", "properties")
