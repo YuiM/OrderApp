@@ -403,6 +403,8 @@ body.has-watch .view { padding-bottom: calc(170px + var(--safe-b)); }
 .confirm-detail .line span:last-child { white-space: nowrap; }
 .confirm-detail hr { border: 0; border-top: 1px dashed var(--line); margin: 8px 0; }
 .confirm-detail .confirm-count { color: var(--muted); font-size: 13px; border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 8px; }
+/* お酒の案内（B-083）。アレルギーの警告（赤）と混ざらないよう、ふつうの文字色にする */
+.confirm-detail .alcohol-note { margin: 4px 0 0; font-weight: 600; line-height: 1.5; }
 .confirm-detail .confirm-total { font-weight: 800; font-size: 18px; }
 /* 上に「注文する」、下に「戻って直す」。カートの「注文内容を確認する」と同じ位置は「戻って直す」にし、二度押しで送られないようにする */
 .confirm-footer { flex-direction: column-reverse; align-items: stretch; }

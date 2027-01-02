@@ -961,6 +961,7 @@
       ${note ? `<div class="line"><span>${esc(t("d.note"))}</span><span>${esc(note)}</span></div>` : ""}
       ${state.excludeAllergens.length ? `<div class="line allergy-line"><span>${esc(t("tell.label"))}</span><span>${esc(t(allergiesToTell() ? "tell.on" : "tell.off", { list: alList(state.excludeAllergens) }))}</span></div>` : ""}
       ${unknownInCart() ? `<p class="may-warn">${esc(unknownInCart())}</p>` : ""}
+      ${state.cart.some((c) => window.upsell.isAlcohol(itemById[c.id])) ? `<p class="alcohol-note">${esc(t("confirm.alcohol"))}</p>` : ""}
       <hr>
       ${state.cart.map((c) => {
         const item = itemById[c.id];
