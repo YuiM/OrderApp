@@ -357,6 +357,34 @@ test("注文の見守り（B-041）：帯の部品、app.js より先の読み�
   }
 });
 
+// ---------------- お客様：お酒の案内（B-083） ----------------
+test("お酒の案内（B-083）：全季節の飲み物でお酒だけを見分け、確認の画面に日英の1行を出す", async () => {
+  const vm = await import("node:vm");
+  const { ITEMS } = await import("../server/seed.js");
+  const { EN } = await import("../server/content-en.js");
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(new URL("../public/upsell.js", import.meta.url), "utf8"), ctx);
+  // 飲み物を足したら、お酒かどうかをここに書く（書かないと落ちる）。見分けは英語の名前と説明なので、書き方しだいで漏れる
+  const expected = {
+    w1: true, w2: true, w3: true, w4: true, w5: false, w6: false, w7: false, w8: false,
+    sp5: true, su5: true, au7: true, wi6: true,
+  };
+  const withEn = (i) => ({ ...i, en: { name: EN.items[i.id][0], desc: EN.items[i.id][1] } }); // API の返す形と同じ
+  const actual = Object.fromEntries(ITEMS.filter((i) => i.cat === "drink")
+    .map((i) => [i.id, ctx.upsell.isAlcohol(withEn(i))]));
+  assert.deepEqual(actual, expected);
+  // 料理（赤ワイン煮込みなど）では出さない
+  for (const i of ITEMS.filter((x) => x.cat !== "drink")) {
+    assert.equal(ctx.upsell.isAlcohol(withEn(i)), false, i.name);
+  }
+
+  const src = fs.readFileSync(new URL("../public/i18n.js", import.meta.url), "utf8");
+  assert.equal(src.split('"confirm.alcohol"').length - 1, 2, "日本語と英語の両方にある");
+  const app = fs.readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const confirm = app.slice(app.indexOf("function openConfirm()"), app.indexOf("function renderConfirmClosed()"));
+  assert.match(confirm, /state\.cart\.some\(\(c\) => window\.upsell\.isAlcohol\(itemById\[c\.id\]\)\)[^\n]*esc\(t\("confirm\.alcohol"\)\)/);
+});
+
 // ---------------- お客様：「一緒にいかが？」（B-004） ----------------
 test("一緒にいかが？（B-004）：テイクアウトと昼はお酒を勧めず、夜は料理に合うお酒を理由付きで勧める", async (t) => {
   const vm = await import("node:vm");
